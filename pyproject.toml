@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Assistant RAG sur les rapports annuels du CAC 40, avec évaluation chiffrée"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "numpy",
+    "sentence-transformers",
+    "rank-bm25",
+]
 
 [build-system]
 requires = ["hatchling"]
