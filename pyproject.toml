@@ -8,6 +8,7 @@ dependencies = [
     "numpy",
     "sentence-transformers",
     "rank-bm25",
+    "pandas",
 ]
 
 [build-system]
