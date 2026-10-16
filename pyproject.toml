@@ -9,6 +9,7 @@ dependencies = [
     "sentence-transformers",
     "rank-bm25",
     "pandas",
+    "docling",
 ]
 
 [build-system]
