@@ -31,6 +31,11 @@
 - Notebook 2 : exploration des fichiers ESEF (xBRL-JSON) et vérification de chiffres avec le PDF.
 - Conversion du DEU Engie 2024 avec Docling (~400 s pour 526 pages, JSON de 46 Mo).
 - Notebook 3 : exploration de la sortie Docling (inventaire, titres, tableaux, pages).
+- Script `scripts/convert_deu.py` : conversion des 9 DEU (~6 min par DEU, ~12 min pour TotalEnergies), 0 échec.
+- xBRL-JSON de LVMH 2025 généré avec Arelle (`arelleCmdLine --plugins saveLoadableOIM`) : 697 faits,
+  même structure que les fichiers de filings.xbrl.org (documentInfo, champs des faits, périodes, valeurs,
+  préfixe `LVM:`). Seule différence : le format des identifiants de faits (`f1__s1__3__5` au lieu de `tag_…`),
+  donc ne jamais s'appuyer sur l'id pour dédoublonner. CA 2024 = 84 683 M€ comme dans le rapport 2024.
 
 ### Ce que j'ai appris
 
@@ -107,6 +112,8 @@
 - Deux comptes de résultat : consolidé (p. 339) et social ENGIE SA (p. 454).
 - Unité du tableau non valable pour toutes les lignes (BPA en euros sous « En millions d'euros »).
 - Mots coupés en fin de ligne (« super- subordonnés ») : impact sur BM25.
+- Docling : 75 avertissements « cells … dropped from the table » sur les 8 DEU convertis.
+  Un tableau peut perdre une cellule (parfois un chiffre) : les chiffres de référence viennent de l'XBRL.
 
 ### Questions
 - Les tableaux sur deux pages ont-ils toujours leurs en-têtes chez LVMH et TotalEnergies ?
