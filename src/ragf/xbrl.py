@@ -62,3 +62,23 @@ def aplatir(faits):
     df = pd.DataFrame(lignes)
     df["montant"] = pd.to_numeric(df["valeur"], errors="coerce")
     return df
+
+
+def charger(chemin, entreprise, annee_rapport):
+    """Lit un fichier xBRL-JSON et renvoie ses faits sous forme de DataFrame.
+
+    Appelle aplatir(), puis ajoute les colonnes entreprise, annee_rapport,
+    exercice (calculé depuis la période de chaque fait, jamais depuis le nom
+    du dossier) et type_periode ("duree" ou "instant").
+    Seuls les faits numériques sont conservés : les blocs de texte
+    (notes annexes, xbrl:note) sont écartés.
+    """
+    with open(chemin, encoding="utf-8") as f:
+        df = aplatir(json.load(f)["facts"])
+
+    df = df[df["montant"].notna()]
+    df["entreprise"] = entreprise
+    df["annee_rapport"] = annee_rapport
+    df["exercice"] = df["periode"].apply(exercice).astype("Int64")
+    df["type_periode"] = df["periode"].apply(type_periode)
+    return df
