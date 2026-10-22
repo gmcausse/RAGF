@@ -121,3 +121,14 @@
 - Combien de bandeaux de page fuient dans le contenu principal en tant que `text` ?
 
 ### Prochaine semaine
+
+
+## Semaine 3 (19 au 25 oct. 2026)
+
+### Ce que j'ai fait
+
+### Choix 
+- Pour anticiper les corrections de chiffres d'une année à l'autre, on va faire une table "faits_bruts" avec 10 colonnes et sans les faits textuels.
+- Un fait sera identifié par l'entreprise, le concept, la periode et l'axe.
+- une vue "faits" qui garde uniquement la plus récente avec la valeur la plus grande de "annee_rapport".
+
