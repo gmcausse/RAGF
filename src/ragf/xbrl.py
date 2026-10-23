@@ -3,6 +3,9 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
+# Clés de "dimensions" qui décrivent le contexte de base d'un fait ; toutes les autres sont des axes.
+DIMS_DE_BASE = {"concept", "entity", "period", "unit", "language", "noteId"}
+
 
 def exercice(periode):
     """Exercice comptable d'une période XBRL.
@@ -29,9 +32,6 @@ def type_periode(periode):
         return None
     return "duree" if "/" in periode else "instant"
 
-
-
-DIMS_DE_BASE = {"concept", "entity", "period", "unit", "language", "noteId"}
 
 def aplatir(faits):
     """Transforme le dictionnaire "facts" d'un xBRL-JSON en DataFrame, un fait par ligne.
