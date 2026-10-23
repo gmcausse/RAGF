@@ -43,4 +43,14 @@ def construire_base(raw, chemin_db):
                     annee_rapport
                 FROM tout""")
     
+    con.execute("""
+                CREATE OR REPLACE VIEW faits AS
+                SELECT *
+                FROM faits_bruts
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY entreprise, concept, periode, axes
+                    ORDER by annee_rapport DESC
+                ) = 1
+                """)
+
     con.close()

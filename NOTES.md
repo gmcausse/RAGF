@@ -126,9 +126,81 @@
 ## Semaine 3 (19 au 25 oct. 2026)
 
 ### Ce que j'ai fait
+- Schéma de la base DuckDB conçu : table `faits_bruts` (toutes les versions) + vue `faits` (version la plus récente).
+- Module `src/ragf/xbrl.py` : `exercice()`, `type_periode()`, `aplatir()`, `charger()`.
+- Module `src/ragf/load_duckdb.py` : `charger_tous()` (9 xBRL-JSON concaténés) et `construire_base()`.
+- Base `data/processed/ragf.duckdb` : 5 233 faits numériques dans `faits_bruts`, 3 142 faits uniques dans `faits`.
+- Requête test « CA de TotalEnergies, exercice 2024 » : 2 lignes dans `faits_bruts` (rapports 2024 et 2025),
+  1 seule dans `faits` (rapport 2025) = 214 550 M$.
+- Audit des faits dont la valeur change d'un rapport à l'autre : 7 cas (voir « Problèmes rencontrés »).
 
-### Choix 
-- Pour anticiper les corrections de chiffres d'une année à l'autre, on va faire une table "faits_bruts" avec 10 colonnes et sans les faits textuels.
-- Un fait sera identifié par l'entreprise, le concept, la periode et l'axe.
-- une vue "faits" qui garde uniquement la plus récente avec la valeur la plus grande de "annee_rapport".
+### Ce que j'ai appris
 
+**Python / pandas**
+- Ne pas confondre format d'entrée et format de sortie : `fait["value"]` (clé du JSON) ≠ `df["valeur"]` (ma colonne).
+- La variable d'une boucle `for` survit à la boucle et garde sa dernière valeur : l'utiliser après la boucle
+  donne un bug silencieux (même montant recopié sur toutes les lignes).
+- `pd.DataFrame(liste)` construit un tableau à partir de lignes (dictionnaires) ;
+  `pd.concat(liste, ignore_index=True)` empile des tableaux déjà faits.
+- `df[masque]` crée un nouveau DataFrame : il faut écrire `df = df[...]` pour garder le résultat.
+- `.apply(fonction)` applique une fonction ligne par ligne à une colonne.
+- Un notebook garde en mémoire la version d'un module déjà importé : `%load_ext autoreload` + `%autoreload 2`.
+- Un chemin relatif dépend du dossier courant : pas de chemin en dur dans un module, on le passe en paramètre.
+- `json.dumps(..., sort_keys=True)` : une représentation canonique, pour que les mêmes axes donnent toujours
+  le même texte (sinon le dédoublonnage les verrait comme deux faits différents).
+
+**SQL / DuckDB**
+- Requête de lecture : `SELECT` (colonnes) / `FROM` (table) / `WHERE` (conditions sur les lignes).
+- Les valeurs sont comparées caractère par caractère : 'totalenergies' ≠ 'totalenergie', « CA » n'existe pas
+  (seuls les noms XBRL sont stockés). Texte entre apostrophes, nombres sans.
+- `NULL` : dans une comparaison, `axes = NULL` ne renvoie rien (sans erreur) → toujours `axes IS NULL`.
+  Dans un regroupement (`GROUP BY`, `PARTITION BY`), tous les `NULL` forment un même groupe.
+- `CREATE TABLE ... AS SELECT ... FROM df` lit directement un DataFrame pandas par son nom de variable.
+- `CAST(colonne AS INTEGER)` force un type. Liste explicite des colonnes plutôt que `SELECT *`.
+- `ROW_NUMBER() OVER (PARTITION BY clé ORDER BY annee_rapport DESC)` numérote les versions d'un fait ;
+  `QUALIFY ... = 1` garde la plus récente.
+- Une vue (`VIEW`) est une requête enregistrée : pas de copie des données, toujours à jour.
+- `GROUP BY` + `HAVING` : `WHERE` filtre les lignes avant le regroupement, `HAVING` filtre les groupes après.
+- Une connexion DuckDB non fermée garde la base en mémoire dans le notebook : utiliser `with duckdb.connect(...) as con:`.
+
+**Données**
+- TotalEnergies publie en USD mais verse son dividende en euros (`iso4217:EUR/xbrli:shares`) :
+  l'unité dépend du fait, pas de l'entreprise.
+- TotalEnergies publie deux CA : `ifrs-full:RevenueFromContractsWithCustomers` (214 550 M$ en 2024) et
+  `tot:RevenueFromContractsWithCustomersExcludingExciseTax` (195 610 M$, hors droits d'accises).
+  À documenter dans la table de correspondance des concepts et à tester dans le jeu d'évaluation.
+- Un rapport contient aussi des soldes d'ouverture (instants de N-3) pour la variation des capitaux propres.
+
+### Choix
+- Deux niveaux : une table `faits_bruts` qui garde toutes les versions de chaque fait (10 colonnes, sans les
+  faits textuels), pour pouvoir expliquer et auditer les valeurs qui changent d'un rapport à l'autre.
+- Un fait est identifié par (entreprise, concept, periode, axes).
+- Une vue `faits` qui garde, pour chaque fait, la version du rapport le plus récent (plus grande `annee_rapport`).
+- Colonnes : entreprise, concept, exercice, type_periode, axes, montant, unite, decimals, periode, annee_rapport.
+  `periode` (brute) est gardée à côté d'`exercice` (calculé) pour pouvoir vérifier le calcul.
+  `valeur` (texte) et `id` sont écartés (`id` n'est pas stable d'une source à l'autre).
+- Faits textuels non chargés : ce sont des notes annexes en HTML, déjà présentes dans le texte des DEU.
+- La base est reconstruite de zéro à chaque lancement.
+
+### Problèmes rencontrés
+- Bugs dans `aplatir()` : `fait["valeur"]` au lieu de `fait["value"]`, puis variable de boucle utilisée après
+  la boucle (tous les montants à NaN), puis `df["value"]` au lieu de `df["valeur"]`.
+- `charger()` ignorait son paramètre `chemin` (chemin d'Engie 2024 écrit en dur), et `construire_base()` son
+  paramètre `chemin_db` : vérifier que chaque paramètre est utilisé.
+- `table` est un mot réservé du SQL : ne pas l'utiliser comme nom de variable dans une requête.
+- Chaînes Python collées sans séparateur dans la requête SQL : utiliser des triples guillemets.
+- Requête vide avec `axes = NULL` (au lieu de `IS NULL`).
+- « Existing object faits is of type Table » : passage de TABLE à VIEW sur une base existante, puis base restée
+  en mémoire à cause d'une connexion non fermée → redémarrage du noyau.
+- Audit : 7 faits dont la valeur change d'un rapport à l'autre, tous des totaux :
+  - un vrai retraitement : BPA dilué 2023 d'Engie (0,87 € puis 0,88 €) ;
+  - six changements de signe chez LVMH (minoritaires 2022-2023 dans le résultat net et le résultat global,
+    impôt payé 2023-2024). Pour l'impôt payé, le rapport 2023 donne +5 933 pour 2022 mais −6 106 pour 2023 :
+    erreur de balisage, corrigée dans le rapport 2025. La règle « le plus récent gagne » garde la version corrigée.
+  - Les données XBRL officielles contiennent des erreurs de balisage.
+
+### Questions
+- Faut-il ajouter `Path(chemin_db).unlink(missing_ok=True)` et un bloc `with` dans `construire_base()` ?
+- Quel CA retenir pour TotalEnergies dans la table de correspondance (avec ou hors droits d'accises) ?
+
+### Prochaine semaine
