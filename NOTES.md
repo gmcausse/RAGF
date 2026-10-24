@@ -134,6 +134,34 @@
   1 seule dans `faits` (rapport 2025) = 214 550 M$.
 - Audit des faits dont la valeur change d'un rapport à l'autre : 7 cas (voir « Problèmes rencontrés »).
 
+
+**Vérification de 10 chiffres XBRL contre les PDF** (vue `faits` comparée au DEU du rapport source,
+pages = index du fichier PDF) : 10/10 identiques en valeur absolue.
+
+| # | Entreprise | Indicateur (concept XBRL) | Exercice | Vue `faits` | DEU (rapport, page) | Ce qu'on teste |
+|---|---|---|---|---|---|---|
+| 1 | Engie | Chiffre d'affaires (`Revenue`) | 2024 | 73 812 M€ (r. 2025) | 73 812 (DEU 2024, p. 339) | cas de base |
+| 2 | Engie | BPA dilué (`DilutedEarningsLossPerShare`) | 2023 | 0,88 € (r. 2024) | 0,88 (DEU 2024, p. 339) | retraitement (0,87 dans le r. 2023) |
+| 3 | TotalEnergies | Chiffre d'affaires (`RevenueFromContractsWithCustomers`) | 2024 | 214 550 M$ (r. 2025) | 214 550 « en millions de dollars » (DEU 2025, p. 453) | devise USD, concept différent |
+| 4 | TotalEnergies | Résultat net part du groupe (`ProfitLossAttributableToOwnersOfParent`) | 2025 | 13 127 M$ (r. 2025) | 13 127 (DEU 2025, p. 453) | exercice N le plus récent |
+| 5 | TotalEnergies | Dividende proposé par action | 2024 | 3,22 €/action (r. 2024) | 3,22 € par action (DEU 2024, p. 642) | unité EUR/action chez un groupe en USD |
+| 6 | Engie | Total actif (`Assets`, instant) | 31/12/2024 | 189 544 M€ (r. 2025) | 189 544 (DEU 2025, p. 357) | instant au 1er janvier, comparatif |
+| 7 | Engie | Trésorerie et équivalents (`CashAndCashEquivalents`, instant) | 31/12/2025 | 14 507 M€ (r. 2025) | 14 507 (DEU 2025, p. 357) | bilan de l'exercice N |
+| 8 | LVMH | Ventes (`Revenue`) | 2025 | 80 807 M€ (r. 2025) | 80 807 (DEU 2025, p. 321) | fichier généré par Arelle |
+| 9 | LVMH | Résultat des minoritaires (`ProfitLossAttributableToNoncontrollingInterests`) | 2023 | +778 M€ (r. 2025) | (778) au compte de résultat (DEU 2025, p. 338) | signe |
+| 10 | LVMH | Impôt payé (`IncomeTaxesPaidRefund`) | 2024 | +5 790 M€ (r. 2025) | (5 790) au tableau des flux (DEU 2025, p. 342) | signe |
+
+Constats :
+- Signes (cas 9 et 10) : le PDF présente ces montants entre parenthèses (ce sont des déductions dans le tableau),
+  alors que le concept XBRL a sa propre convention (« impôt payé » positif = impôt versé ; « part des minoritaires »
+  positif = bénéfice revenant aux minoritaires). Le signe XBRL ne suit donc pas la présentation du PDF.
+  Le rapport 2025 de LVMH respecte la convention du concept ; les rapports 2023 et 2024 recopiaient le signe
+  du tableau → erreurs de balisage, que la règle « rapport le plus récent » corrige.
+  Pour l'évaluation : comparer les valeurs absolues, ou formuler la réponse avec le sens (« impôt payé de 5 790 M€ »).
+- LVMH appelle son chiffre d'affaires « Ventes » dans les comptes consolidés (concept `Revenue`), « Chiffre
+  d'affaires » ailleurs : synonymes à gérer pour la recherche (BM25) et la table de correspondance.
+- Le dividende par action de TotalEnergies n'existe que dans le rapport de son exercice (2024) : pas de comparatif.
+
 ### Ce que j'ai appris
 
 **Python / pandas**
