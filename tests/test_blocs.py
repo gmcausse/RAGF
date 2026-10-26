@@ -1,6 +1,6 @@
 import pytest
 
-from ragf.blocs import niveau_titre
+from ragf.blocs import niveau_titre, empiler
 
 
 @pytest.mark.parametrize("titre, attendu", [
@@ -17,3 +17,9 @@ from ragf.blocs import niveau_titre
 ])
 def test_niveau_titre(titre, attendu):
     assert niveau_titre(titre) == attendu
+
+def test_empiler():
+    pile = []
+    for niveau, titre in [(1, "NOTE 14"), (2, "14.3"), (3, "14.3.1"), (2, "14.4")]:
+        empiler(pile, niveau, titre)
+    assert pile == [(1, "NOTE 14"), (2, "14.4")]

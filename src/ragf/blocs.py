@@ -26,3 +26,10 @@ def niveau_titre(texte):
         return None
 
     return len(morceaux)
+
+
+def empiler(pile, niveau, texte):
+    """Met à jour la pile des titres ouverts quand on rencontre un titre de ce niveau."""
+    while pile and pile[-1][0] >= niveau :
+        pile.pop()
+    pile.append((niveau, texte))
