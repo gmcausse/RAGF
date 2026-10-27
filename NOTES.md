@@ -162,6 +162,20 @@ Constats :
   d'affaires » ailleurs : synonymes à gérer pour la recherche (BM25) et la table de correspondance.
 - Le dividende par action de TotalEnergies n'existe que dans le rapport de son exercice (2024) : pas de comparatif.
 
+**Blocs JSONL des DEU** (`src/ragf/blocs.py`) :
+- `niveau_titre()` (formats : 14.3.1, 2.1., 14.1.1.3Prêts, 1., NOTE 14, Note 1), `empiler()` (pile des sections),
+  `retirer_controles()` / `nettoyer()`, `extraire_blocs()`, `filtrer_parasites()`, `ecrire_jsonl()`, `construire_blocs()`.
+- Un bloc = {id, entreprise, annee_rapport, type (texte/tableau), section (« NOTE 14 > 14.2 > 14.2.1 »), page, texte}.
+  Tableaux en Markdown.
+- Résultat : 9 fichiers `data/interim/blocs/<entreprise>_<annee>.jsonl`, de 4 479 (LVMH 2023) à 12 210 blocs
+  (TotalEnergies 2025), 1 à 2 % de blocs sans section.
+
+**Commande unique** : `python -m ragf.ingest` reconstruit la base DuckDB et les 9 JSONL (19 s) et affiche
+un rapport de qualité (faits par entreprise ; blocs, tableaux, part sans section, sections par DEU).
+La conversion Docling reste à part (`scripts/convert_deu.py`, ~1 h, seulement si les PDF changent).
+
+**Tests** : 30 tests unitaires (`python -m pytest`).
+
 ### Ce que j'ai appris
 
 **Python / pandas**
@@ -199,6 +213,18 @@ Constats :
   À documenter dans la table de correspondance des concepts et à tester dans le jeu d'évaluation.
 - Un rapport contient aussi des soldes d'ouverture (instants de N-3) pour la variation des capitaux propres.
 
+**Blocs / Docling (Python)**
+- Les titres de section ne sont pas reconnus par Docling (tous au niveau 1) : niveau lu dans la numérotation,
+  regex vérifiée sur les 9 DEU. Format « n + espace » (« 8 Comptes consolidés ») rejeté car indiscernable
+  des chiffres mis en avant (« 48 Mt CO2 éq. »).
+- `df[...]`, `re.sub`, `split`, `join` renvoient un nouvel objet : une opération dont on ne récupère pas
+  le résultat ne fait rien (bug de la première version de `nettoyer()`).
+- Performance : ne pas refaire dans une boucle un travail qui ne change pas (sérialiseur Markdown de Docling
+  reconstruit à chaque tableau → 1 minute ; construit une seule fois → quelques secondes).
+- Un `set` pour tester l'appartenance (`texte in bandeaux`) : instantané, contrairement à une liste.
+- Ajouter des entreprises : règles générales, rapport de qualité, un test par nouveau cas avant de corriger
+  (non-régression), particularités isolées dans une configuration, et l'évaluation décide de ce qui compte.
+
 ### Choix
 - Deux niveaux : une table `faits_bruts` qui garde toutes les versions de chaque fait (10 colonnes, sans les
   faits textuels), pour pouvoir expliquer et auditer les valeurs qui changent d'un rapport à l'autre.
@@ -209,6 +235,13 @@ Constats :
   `valeur` (texte) et `id` sont écartés (`id` n'est pas stable d'une source à l'autre).
 - Faits textuels non chargés : ce sont des notes annexes en HTML, déjà présentes dans le texte des DEU.
 - La base est reconstruite de zéro à chaque lancement.
+
+- Blocs : un bloc par paragraphe, élément de liste, note de bas de page ou tableau ; les titres numérotés
+  mettent à jour la section et ne deviennent pas des blocs ; les titres non numérotés restent des blocs (contexte).
+- Écartés : images, sommaires, bandeaux de page (couche furniture et fuites identiques à un bandeau connu),
+  textes sans lettre ni chiffre, textes répétés plus de 50 fois dans un DEU (artefacts).
+- Reportés : périmètre consolidé/social (semaine 5 : les bandeaux ne l'indiquent pas chez LVMH et TotalEnergies),
+  numéro de page imprimé (semaine 6, citations). La page stockée est l'index du fichier PDF.
 
 ### Problèmes rencontrés
 - Bugs dans `aplatir()` : `fait["valeur"]` au lieu de `fait["value"]`, puis variable de boucle utilisée après
@@ -227,8 +260,17 @@ Constats :
     erreur de balisage, corrigée dans le rapport 2025. La règle « le plus récent gagne » garde la version corrigée.
   - Les données XBRL officielles contiennent des erreurs de balisage.
 
+- `export_to_markdown(doc=doc)` de Docling reconstruit un sérialiseur pour chaque tableau : extraction très lente.
+- Engie 2025 : 12 922 blocs « CH1 » (marqueur caché dans le PDF) → 21 456 blocs au lieu de ~8 500.
+  Repéré grâce au rapport de qualité, corrigé par une règle générale (texte répété > 50 fois).
+- Un titre « NOTE n » (niveau 1) efface le chapitre au-dessus (6.2 Comptes consolidés) : la section commence
+  à la note. Sans gravité dans un même périmètre ; à revoir avec le périmètre en semaine 5.
+- Sauvegardes de VS Code qui écrasaient des modifications faites en parallèle : recharger avant d'enregistrer.
+
 ### Questions
 - Faut-il ajouter `Path(chemin_db).unlink(missing_ok=True)` et un bloc `with` dans `construire_base()` ?
 - Quel CA retenir pour TotalEnergies dans la table de correspondance (avec ou hors droits d'accises) ?
 
 ### Prochaine semaine
+- Semaine 3 (baseline RAG) : chunking naïf des blocs, embeddings bge-m3 + Qdrant, recherche top-k vectorielle,
+  prompt de génération + appel LLM, script question → réponse + sources.
