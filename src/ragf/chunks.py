@@ -1,4 +1,7 @@
 """Chunking naïf : découpage du texte d'un DEU en fenêtres de taille fixe."""
+from pathlib import Path
+
+from ragf.jsonl import ecrire_jsonl, lire_jsonl
 
 
 def fenetres(n_mots: int, taille: int, recouvrement: int) -> list[tuple[int, int]]:
@@ -81,3 +84,16 @@ def construire_chunks(blocs: list[dict], taille: int, recouvrement: int) -> list
         })
 
     return chunks
+
+
+def construire_tous_chunks(dossier_blocs, dossier_chunks, taille, recouvrement):
+    """Produit un fichier <entreprise>_<annee>.jsonl de chunks par fichier de blocs.
+
+    Renvoie {nom du DEU: liste de ses chunks}, utile pour le rapport de qualité.
+    """
+    resultats = {}
+    for chemin in sorted(Path(dossier_blocs).glob("*.jsonl")):
+        chunks = construire_chunks(lire_jsonl(chemin), taille, recouvrement)
+        ecrire_jsonl(chunks, Path(dossier_chunks) / chemin.name)
+        resultats[chemin.stem] = chunks
+    return resultats

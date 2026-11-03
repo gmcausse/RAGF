@@ -1,6 +1,7 @@
 import pytest
 
-from ragf.chunks import aplatir_mots, construire_chunks, fenetres
+from ragf.chunks import aplatir_mots, construire_chunks, construire_tous_chunks, fenetres
+from ragf.jsonl import ecrire_jsonl, lire_jsonl
 
 
 @pytest.mark.parametrize("n_mots, taille, recouvrement, attendu", [
@@ -114,3 +115,18 @@ def test_construire_chunks_aucun_mot_perdu():
         mots += c["texte"].split()[1:]                           # on saute le mot répété
     attendu = " ".join(b["texte"] for b in BLOCS_EXEMPLE).split()
     assert mots == attendu
+
+
+def test_construire_tous_chunks(tmp_path):
+    dossier_blocs = tmp_path / "blocs"
+    dossier_chunks = tmp_path / "chunks" / "naif_4_1"
+    ecrire_jsonl(BLOCS_EXEMPLE, dossier_blocs / "engie_2024.jsonl")
+    ecrire_jsonl(BLOCS_EXEMPLE[:1], dossier_blocs / "engie_2023.jsonl")
+
+    resultats = construire_tous_chunks(dossier_blocs, dossier_chunks, taille=4, recouvrement=1)
+
+    assert list(resultats) == ["engie_2023", "engie_2024"]       # un résultat par DEU, triés
+    assert len(resultats["engie_2024"]) == 3
+    assert sorted(p.name for p in dossier_chunks.iterdir()) == ["engie_2023.jsonl", "engie_2024.jsonl"]
+    assert lire_jsonl(dossier_chunks / "engie_2024.jsonl") == resultats["engie_2024"]  # fichier = retour
+

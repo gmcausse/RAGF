@@ -1,7 +1,9 @@
-"""Pipeline d'ingestion : reconstruit la base DuckDB des faits XBRL et les blocs JSONL des DEU.
+"""Pipeline d'ingestion : reconstruit la base DuckDB des faits XBRL, les blocs JSONL des DEU
+et leurs chunks (chunking naïf, taille fixe en mots).
 
 Usage, depuis la racine du dépôt (venv activé) :
     python -m ragf.ingest
+    python -m ragf.ingest --taille 500 --recouvrement 50   (autre configuration de chunks)
 
 Prérequis : les DEU déjà convertis par Docling (scripts/convert_deu.py, environ 1 h,
 à ne relancer que si les PDF changent).
@@ -13,6 +15,7 @@ from pathlib import Path
 import duckdb
 
 from ragf.blocs import construire_blocs
+from ragf.chunks import construire_tous_chunks
 from ragf.load_duckdb import construire_base
 
 
@@ -41,6 +44,18 @@ def rapport_qualite_blocs(resultats):
         print(f"{nom:<22}{n:>7}{tableaux:>10}{sans_section / n:>14.0%}{sections:>10}")
 
 
+def rapport_qualite_chunks(resultats):
+    """Affiche quelques indicateurs par DEU sur les chunks produits."""
+    print(f"{'DEU':<22}{'chunks':>7}{'mots moy.':>11}{'multi-sections':>16}{'pages moy.':>12}")
+    for nom, chunks in resultats.items():
+        n = len(chunks)
+        mots = sum(len(c["texte"].split()) for c in chunks) / n
+        multi = sum(len(c["sections"]) > 1 for c in chunks)
+        pages = sum(c["page_fin"] - c["page_debut"] + 1 for c in chunks) / n
+        print(f"{nom:<22}{n:>7}{mots:>11.0f}{multi / n:>16.0%}{pages:>12.1f}")
+    print(f"Total : {sum(len(c) for c in resultats.values())} chunks")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -48,16 +63,24 @@ def main():
     parser.add_argument("--docling", type=Path, default=Path("data/interim/docling"))
     parser.add_argument("--blocs", type=Path, default=Path("data/interim/blocs"))
     parser.add_argument("--db", type=Path, default=Path("data/processed/ragf.duckdb"))
+    parser.add_argument("--chunks", type=Path, default=Path("data/interim/chunks"))
+    parser.add_argument("--taille", type=int, default=350, help="taille d'un chunk, en mots")
+    parser.add_argument("--recouvrement", type=int, default=35, help="mots partagés entre deux chunks")
     args = parser.parse_args()
 
     t0 = time.time()
-    print("1/2 Base DuckDB des faits XBRL")
+    print("1/3 Base DuckDB des faits XBRL")
     construire_base(args.raw, args.db)
     rapport_qualite_base(args.db)
 
-    print("\n2/2 Blocs JSONL des DEU")
+    print("\n2/3 Blocs JSONL des DEU")
     resultats = construire_blocs(args.docling, args.blocs)
     rapport_qualite_blocs(resultats)
+
+    # Un dossier par configuration : plusieurs découpages peuvent coexister (tableau d'ablation)
+    dossier_chunks = args.chunks / f"naif_{args.taille}_{args.recouvrement}"
+    print(f"\n3/3 Chunks ({dossier_chunks})")
+    rapport_qualite_chunks(construire_tous_chunks(args.blocs, dossier_chunks, args.taille, args.recouvrement))
 
     print(f"\nTerminé en {time.time() - t0:.0f} s.")
 

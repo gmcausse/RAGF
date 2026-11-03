@@ -1,10 +1,11 @@
-import json
 import re
 from collections import Counter
 from pathlib import Path
 
 from docling_core.transforms.serializer.markdown import MarkdownDocSerializer
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
+
+from ragf.jsonl import ecrire_jsonl
 
 MOTIF_NUMERO = r"^(\d+(?:\.\d+)*)\.?(?=\s|[A-Za-zÀ-ÿ])"
 MOTIF_NOTE = r"^(?:NOTE|Note) \d+"
@@ -133,21 +134,6 @@ def filtrer_parasites(blocs):
         if b["type"] == "tableau"
         or (any(c.isalnum() for c in b["texte"]) and repetitions[b["texte"]] <= SEUIL_REPETITION)
     ]
-
-
-def ecrire_jsonl(blocs, chemin):
-    """Écrit les blocs dans un fichier JSONL (un objet JSON par ligne).
-
-    Écriture dans un fichier temporaire puis renommage : un arrêt en cours d'écriture
-    ne laisse jamais un fichier à moitié écrit.
-    """
-    chemin = Path(chemin)
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    tmp = chemin.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        for bloc in blocs:
-            f.write(json.dumps(bloc, ensure_ascii=False) + "\n")
-    tmp.replace(chemin)
 
 
 def construire_blocs(dossier_docling, dossier_blocs):

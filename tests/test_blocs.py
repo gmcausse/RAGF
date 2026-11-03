@@ -1,8 +1,6 @@
-import json
-
 import pytest
 
-from ragf.blocs import SEUIL_REPETITION, ecrire_jsonl, empiler, filtrer_parasites, nettoyer, niveau_titre, retirer_controles
+from ragf.blocs import SEUIL_REPETITION, empiler, filtrer_parasites, nettoyer, niveau_titre, retirer_controles
 
 
 @pytest.mark.parametrize("titre, attendu", [
@@ -36,16 +34,6 @@ def test_nettoyer():
 def test_retirer_controles_garde_les_lignes_d_un_tableau():
     tableau = "| A | B |\n|---|---|\n| 1 \x07| 2 |"
     assert retirer_controles(tableau) == "| A | B |\n|---|---|\n| 1 | 2 |"
-
-
-def test_ecrire_jsonl(tmp_path):
-    # un bloc par ligne, accents conservés, relecture identique
-    blocs = [{"id": "a_1", "texte": "Évolution"}, {"id": "a_2", "texte": "| A |\n| 1 |"}]
-    chemin = tmp_path / "sous_dossier" / "test.jsonl"
-    ecrire_jsonl(blocs, chemin)
-    lignes = chemin.read_text(encoding="utf-8").splitlines()
-    assert [json.loads(l) for l in lignes] == blocs
-    assert "Évolution" in lignes[0]  # ensure_ascii=False : pas de \u00c9
 
 
 def test_filtrer_parasites():
