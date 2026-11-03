@@ -274,3 +274,101 @@ La conversion Docling reste à part (`scripts/convert_deu.py`, ~1 h, seulement s
 ### Prochaine semaine
 - Semaine 3 (baseline RAG) : chunking naïf des blocs, embeddings bge-m3 + Qdrant, recherche top-k vectorielle,
   prompt de génération + appel LLM, script question → réponse + sources.
+
+## Semaine 4 (du 2 au 8 nov. 2026) — semaine 3 du planning : baseline RAG
+
+### Ce que j'ai fait
+- Étape 0 (concepts) : embedding, similarité cosinus, chunking, base vectorielle, appliqués au projet.
+- Étape 1 (chunking naïf) : module `src/ragf/chunks.py`.
+  - `fenetres(n_mots, taille, recouvrement)` : intervalles [debut, fin) des chunks.
+  - `aplatir_mots(blocs)` : tous les mots bout à bout + `origines` (indice du bloc de chaque mot).
+  - `construire_chunks(blocs, taille, recouvrement)` : texte + métadonnées de chaque chunk.
+  - `construire_tous_chunks(dossier_blocs, dossier_chunks, taille, recouvrement)` : un fichier par DEU.
+- Nouveau module `src/ragf/jsonl.py` : `ecrire_jsonl()` (déplacée depuis `blocs.py`) et `lire_jsonl()`.
+- `python -m ragf.ingest` a une étape 3/3 (chunks + rapport de qualité), options `--taille`, `--recouvrement`, `--chunks`.
+- Résultat : 11 144 chunks dans `data/interim/chunks/naif_350_35/` (30 Mo), de 739 (LVMH 2023) à 1 805
+  (TotalEnergies 2025) par DEU, 1,4 à 1,6 page par chunk en moyenne.
+- Tests : `tests/test_chunks.py` (fenêtres, aplatissement, chunks, écriture) et `tests/test_jsonl.py`.
+
+Format d'un chunk :
+```json
+{"id": "engie_2024_c00012", "entreprise": "engie", "annee_rapport": 2024, "texte": "...",
+ "page_debut": 396, "page_fin": 397, "sections": ["NOTE 14 ...", "NOTE 14 ... > 14.2 ..."],
+ "ids_blocs": ["engie_2024_00152", "engie_2024_00153"]}
+```
+
+### Ce que j'ai appris
+
+**Concepts RAG**
+- Un embedding transforme un texte en vecteur de taille fixe (1 024 pour bge-m3) : deux textes de même sens
+  donnent des vecteurs proches, même sans mot commun. Le modèle est entraîné par apprentissage contrastif
+  sur des paires (question, passage), d'où l'asymétrie question courte / passage long qui fonctionne.
+- Un embedding capture le sens, pas les valeurs exactes : « CA 2023 » et « CA 2024 », ou deux montants,
+  donnent des vecteurs très proches. D'où BM25 (semaine 5) et le routeur DuckDB (semaine 6).
+- Similarité cosinus = angle entre les vecteurs (la norme est ignorée). Avec des vecteurs normalisés,
+  cosinus = produit scalaire.
+- La question et les chunks doivent être encodés par le même modèle : chaque modèle a son propre espace.
+  Changer de modèle = ré-encoder tout le corpus.
+- Pourquoi découper : limite de taille du modèle (8 192 tokens pour bge-m3, la raison la moins importante),
+  dilution (un seul vecteur pour plusieurs sujets n'est proche d'aucune question), coût du prompt et
+  précision des citations. Compromis : trop petit = perte de contexte, trop grand = dilution.
+- Recouvrement : une phrase coupée à la frontière reste entière dans l'un des deux chunks.
+- À 40 000 vecteurs, une recherche exacte en numpy suffit (quelques ms). Qdrant apporte les métadonnées
+  stockées avec le vecteur, les filtres pendant la recherche, la persistance et l'index HNSW (recherche
+  approchée rapide sur des millions de vecteurs).
+
+**Python**
+- `for _ in len(liste)` plante (`'int' object is not iterable`) : il faut `range(len(liste))`, ou mieux
+  `origines.extend([i] * len(mots_du_bloc))`.
+- `append(x)` ajoute un seul élément ; `extend(x)` ajoute chaque élément de x. `extend` sur un dictionnaire
+  ajoute ses clés.
+- `list(dict.fromkeys(valeurs))` : dédoublonne en gardant l'ordre (clés uniques, ordre d'insertion conservé).
+- `str.split()` sans argument coupe sur tous les espaces et ne renvoie jamais de chaîne vide.
+- Une boucle `while` doit avoir une quantité qui progresse vers la condition d'arrêt (variant de boucle) :
+  ici `pas = taille - recouvrement > 0`, vérifié en tête de fonction (`ValueError` sinon).
+- Une boucle sans corps est une erreur de syntaxe : tout le module ne s'importe plus (mettre `pass`).
+- Tests par propriétés : vérifier des règles toujours vraies (premier chunk à 0, dernier à n_mots, recouvrement
+  exact entre voisins) en plus des cas précis.
+
+### Choix
+- Unité : les mots (`split()`), pas les tokens ni les caractères : on ne coupe jamais un mot, et le bloc
+  d'origine de chaque mot est facile à suivre. 350 mots ≈ 500 tokens (ratio à mesurer).
+- Taille 350 mots, recouvrement 35 (10 %) : valeurs courantes pour une baseline, à comparer en semaine 5.
+- Dernier chunk plus court que la taille : gardé tel quel (simplicité).
+- `sections` = liste ordonnée sans doublons : ne perd aucune information, filtrable dans Qdrant ; on peut en
+  déduire une section principale plus tard, l'inverse est impossible.
+- Texte recollé avec des espaces : les retours à la ligne des tableaux Markdown sont perdus (accepté pour
+  une version naïve, corrigé par le chunking structuré).
+- Un dossier par configuration (`naif_350_35/`) : plusieurs découpages coexistent pour le tableau d'ablation,
+  et le nom du dossier dit quelle configuration a produit les fichiers.
+- `jsonl.py` séparé de `blocs.py` : lire des chunks ne doit pas charger Docling.
+- Où noter les choses : les valeurs dans le code et dans le tableau d'ablation (`eval/ablation.csv`),
+  les raisons ici.
+
+Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
+
+| Paramètre | Valeur |
+|---|---|
+| Chunking | naïf, taille fixe |
+| Taille / recouvrement | 350 / 35 mots |
+| Embedding | bge-m3 (à faire) |
+| k | à décider (étape 4) |
+| LLM | à décider (étape 5) |
+
+### Problèmes rencontrés
+- `fenetres` : `append([x, taille])` (fin fixe, listes au lieu de tuples), condition `x <= n_mots`
+  (fenêtres en trop et une fenêtre pour un texte vide), boucle infinie si `recouvrement >= taille`.
+- `aplatir_mots` : `for _ in len(...)`. Le test sur une liste vide passait quand même : la ligne fautive
+  n'était jamais exécutée. Il faut tester plusieurs cas.
+- Le plan prévoyait 30 000 à 40 000 chunks : il y en a 11 144 (environ 3,5 millions de mots).
+- 40 à 50 % des chunks chevauchent plusieurs sections chez Engie et LVMH, 24-25 % chez TotalEnergies :
+  c'est le défaut du chunking naïf que le chunking structuré doit corriger (à mesurer en semaine 5).
+
+### Questions
+- Ratio tokens/mot réel avec le tokenizer de bge-m3 (à mesurer sur 200 chunks).
+- Hypothèses à vérifier en semaine 4 : la baseline se trompera souvent d'année (comparatifs N-1 dans chaque
+  rapport, pas de filtre) et sera faible sur les questions chiffrées.
+
+### Prochaine étape
+- Étape 2 : embeddings bge-m3 des 11 144 chunks, vecteurs enregistrés sur disque avec le nom du modèle
+  et du dossier de chunks.
