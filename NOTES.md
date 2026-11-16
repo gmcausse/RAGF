@@ -332,7 +332,8 @@ Format d'un chunk :
 
 ### Choix
 - Unité : les mots (`split()`), pas les tokens ni les caractères : on ne coupe jamais un mot, et le bloc
-  d'origine de chaque mot est facile à suivre. 350 mots ≈ 500 tokens (ratio à mesurer).
+  d'origine de chaque mot est facile à suivre. 350 mots ≈ 590 tokens : ratio mesuré à 1,67-1,69 token/mot
+  (notebook 06, 200 chunks d'Engie, LVMH et TotalEnergies 2024), chunk le plus long 885 tokens.
 - Taille 350 mots, recouvrement 35 (10 %) : valeurs courantes pour une baseline, à comparer en semaine 5.
 - Dernier chunk plus court que la taille : gardé tel quel (simplicité).
 - `sections` = liste ordonnée sans doublons : ne perd aucune information, filtrable dans Qdrant ; on peut en
@@ -350,8 +351,8 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
 | Paramètre | Valeur |
 |---|---|
 | Chunking | naïf, taille fixe |
-| Taille / recouvrement | 350 / 35 mots |
-| Embedding | bge-m3 (à faire) |
+| Taille / recouvrement | 350 / 35 mots (≈ 590 / 60 tokens) |
+| Embedding | bge-m3, 1 024 dim., normalisés |
 | k | à décider (étape 4) |
 | LLM | à décider (étape 5) |
 
@@ -365,10 +366,28 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   c'est le défaut du chunking naïf que le chunking structuré doit corriger (à mesurer en semaine 5).
 
 ### Questions
-- Ratio tokens/mot réel avec le tokenizer de bge-m3 (à mesurer sur 200 chunks).
+- Ratio tokens/mot mesuré (notebook 06) : 1,68 en moyenne, stable entre les trois entreprises. Plus que
+  les 1,3-1,5 attendus pour du français courant : chiffres, `|` des tableaux et sigles coûtent beaucoup
+  de tokens. Sans conséquence : max 885 tokens, très loin de la limite de 8 192 de bge-m3.
 - Hypothèses à vérifier en semaine 4 : la baseline se trompera souvent d'année (comparatifs N-1 dans chaque
   rapport, pas de filtre) et sera faible sur les questions chiffrées.
 
+### Étape 2 : embeddings (15 nov. 2026)
+- Module `src/ragf/embeddings.py` : `encoder_chunks()` (écrite par moi), `construire_embeddings()`,
+  `charger_embeddings()`, commande `python -m ragf.embeddings`. Tests : `tests/test_embeddings.py` (faux modèle).
+- Résultat : 11 144 vecteurs de 1 024 dimensions (float32, normalisés), 44 Mo, dans
+  `data/processed/embeddings/naif_350_35__bge-m3/` (`<deu>.npy` + `<deu>.ids.json`). Vérifié : identifiants
+  alignés avec les fichiers de chunks, normes = 1, aucun NaN.
+- Durée : 55,6 min sur le MacBook Air (GPU `mps`, batch de 16, 701 batches), de 3,9 à 5 s par batch :
+  ralentissement par la chauffe (pas de ventilateur). Estimation initiale (15-20 min) trop optimiste.
+- Choix : un dossier par couple (configuration de chunks, modèle) ; un fichier par DEU pour pouvoir reprendre
+  après une interruption ; ids écrits avant le `.npy` (sa présence = DEU terminé) ; `charger_embeddings()`
+  lève une erreur si ids et vecteurs n'ont pas la même longueur (contre le bug silencieux du désalignement).
+- Appris : le modèle est passé en paramètre (chargé une seule fois, et remplaçable par un faux modèle dans
+  les tests = injection de dépendance) ; `1.0000001` = arrondi float32, tester avec `np.allclose` ;
+  une erreur `list indices must be integers ... not str` = une liste indexée par une clé (`chunks["texte"]`
+  au lieu de `chunk["texte"]`) ; pluriel pour la liste, singulier pour l'élément.
+- `caffeinate -i -w <pid>` empêche la veille du Mac pendant un long calcul.
+
 ### Prochaine étape
-- Étape 2 : embeddings bge-m3 des 11 144 chunks, vecteurs enregistrés sur disque avec le nom du modèle
-  et du dossier de chunks.
+- Étape 3 : indexation dans Qdrant (mode local) des 11 144 chunks : vecteur + métadonnées.
