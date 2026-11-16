@@ -389,5 +389,18 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   au lieu de `chunk["texte"]`) ; pluriel pour la liste, singulier pour l'élément.
 - `caffeinate -i -w <pid>` empêche la veille du Mac pendant un long calcul.
 
+### Étape 3 : indexation Qdrant (16 nov. 2026)
+- Module `src/ragf/index.py` : `construire_points()` (écrite par moi), `creer_collection()`, `indexer()`,
+  commande `python -m ragf.index`. Tests : `tests/test_index.py` (Qdrant `":memory:"`). 62 tests au total.
+- Résultat : collection `naif_350_35__bge-m3` dans `data/processed/qdrant/` (mode local), 11 144 points,
+  indexés en 11 s. Point = id entier global + vecteur + payload (le chunk complet).
+- Choix : Qdrant n'accepte qu'un entier ou un UUID comme id → compteur global 0..N-1, l'id lisible est dans le
+  payload ; collection recréée à chaque indexation ; nom de collection = dossier d'embeddings ; vérification
+  que les ids des embeddings correspondent aux chunks avant d'indexer ; envoi par paquets de 256.
+- Appris : upsert = remplacement si l'id existe (une numérotation par DEU écraserait les DEU précédents) ;
+  `zip(..., strict=True)` lève une erreur si les longueurs diffèrent (sinon `zip` tronque en silence) ;
+  `enumerate(..., start=n)` ; ne pas nommer une variable `id` (fonction intégrée) ; une fonction sans
+  `return` renvoie `None` ; Qdrant local = un dossier verrouillé par un seul client à la fois (fermer le client).
+
 ### Prochaine étape
-- Étape 3 : indexation dans Qdrant (mode local) des 11 144 chunks : vecteur + métadonnées.
+- Étape 4 : `rechercher(question, k)` + vérification de bon sens sur 5 questions.
