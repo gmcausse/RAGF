@@ -353,8 +353,8 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
 | Chunking | naïf, taille fixe |
 | Taille / recouvrement | 350 / 35 mots (≈ 590 / 60 tokens) |
 | Embedding | bge-m3, 1 024 dim., normalisés |
-| k | à décider (étape 4) |
-| LLM | à décider (étape 5) |
+| k | 5 |
+| LLM | Mistral Small (offre gratuite) |
 
 ### Problèmes rencontrés
 - `fenetres` : `append([x, taille])` (fin fixe, listes au lieu de tuples), condition `x <= n_mots`
@@ -417,5 +417,21 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   sinon il est perdu ; `{**d, "score": s}` copie un dictionnaire en ajoutant une clé ; `encode` prend une liste
   et renvoie une matrice (`[0]` pour une seule question).
 
+### Décision : LLM de génération (16 nov. 2026)
+- Contrainte : projet personnel pour le CV, **zéro coût**. L'API de Claude (payante à l'usage) est écartée.
+- Options gratuites comparées :
+  - **Mistral, offre gratuite « Experiment » (retenue)** : sans carte bancaire (vérification par SMS),
+    ~1 requête/s et ~1 milliard de tokens/mois par modèle. Contrepartie : les requêtes peuvent servir à
+    entraîner les modèles de Mistral, sans importance ici (DEU publics). Une question ≈ 4 000 tokens
+    (5 chunks de ~590 tokens + instructions + réponse) : même 150 questions d'évaluation relancées plusieurs
+    fois restent très loin de la limite.
+  - Google Gemini, offre gratuite : existe mais quotas fortement réduits depuis fin 2025 et changeants.
+  - Ollama en local : gratuit et hors ligne, mais seuls de petits modèles tournent sur le MacBook Air, moins
+    bons pour citer leurs sources et s'abstenir (les deux exigences du projet), et le Mac chauffe vite.
+- Choix : Mistral Small, offre gratuite. Arguments : bon en français, entreprise française (cohérent pour une
+  fintech européenne), API compatible avec le format OpenAI. Ollama gardé en secours (ex. démo en ligne en semaine 8).
+- Clé d'API dans `.env` (ignoré par git), jamais dans le code.
+
 ### Prochaine étape
-- Étape 5 : génération. Décisions : fournisseur du LLM (Claude ou Mistral), clé d'API dans `.env`.
+- Étape 5 : génération. Créer le compte Mistral et la clé d'API ; écrire le prompt (répondre uniquement à partir
+  des passages, citer chaque source, dire « je ne sais pas » si l'information manque) ; appel à l'API.
