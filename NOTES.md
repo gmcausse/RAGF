@@ -402,5 +402,20 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   `enumerate(..., start=n)` ; ne pas nommer une variable `id` (fonction intégrée) ; une fonction sans
   `return` renvoie `None` ; Qdrant local = un dossier verrouillé par un seul client à la fois (fermer le client).
 
+### Étape 4 : recherche top-k (16 nov. 2026)
+- `src/ragf/recherche.py` : `rechercher(question, modele, client, collection, k)` (écrite par moi) : encode la question
+  (même modèle, normalisée, sans préfixe pour bge-m3), interroge Qdrant, renvoie les payloads + score.
+- Vérification sur 5 questions (détail dans le notebook 07) :
+  - CA de TotalEnergies 2024 : bonne entreprise et bonne année, mais aucun des 5 chunks ne contient la réponse.
+    Le montant est dans 8 chunks, sous « Produits des ventes », dans des tableaux. Exemple type pour expliquer
+    en entretien pourquoi une recherche hybride (BM25) et un routeur vers DuckDB.
+  - Facteurs de risque LVMH : partiellement pertinent, années mélangées. Dette nette Engie/TotalEnergies : les deux
+    entreprises remontent, mais pas la dette nette. Marge LVMH : hors sujet.
+  - Piège Danone : 5 résultats quand même, scores 0,51-0,54 contre 0,65-0,75 pour les autres questions.
+    La recherche ne s'abstient jamais : c'est à la génération de dire « je ne sais pas ».
+- Appris : toujours ranger le résultat d'un appel dans une variable (`vecteur = modele.encode(...)[0]`),
+  sinon il est perdu ; `{**d, "score": s}` copie un dictionnaire en ajoutant une clé ; `encode` prend une liste
+  et renvoie une matrice (`[0]` pour une seule question).
+
 ### Prochaine étape
-- Étape 4 : `rechercher(question, k)` + vérification de bon sens sur 5 questions.
+- Étape 5 : génération. Décisions : fournisseur du LLM (Claude ou Mistral), clé d'API dans `.env`.
