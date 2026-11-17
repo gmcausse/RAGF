@@ -12,6 +12,8 @@ dependencies = [
     "docling",
     "duckdb",
     "qdrant-client",
+    "openai",
+    "python-dotenv",
 ]
 
 [build-system]

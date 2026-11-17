@@ -354,7 +354,7 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
 | Taille / recouvrement | 350 / 35 mots (≈ 590 / 60 tokens) |
 | Embedding | bge-m3, 1 024 dim., normalisés |
 | k | 5 |
-| LLM | Mistral Small (offre gratuite) |
+| LLM | openai/gpt-oss-120b via Groq (offre gratuite), température 0 |
 
 ### Problèmes rencontrés
 - `fenetres` : `append([x, taille])` (fin fixe, listes au lieu de tuples), condition `x <= n_mots`
@@ -417,21 +417,35 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   sinon il est perdu ; `{**d, "score": s}` copie un dictionnaire en ajoutant une clé ; `encode` prend une liste
   et renvoie une matrice (`[0]` pour une seule question).
 
-### Décision : LLM de génération (16 nov. 2026)
+### Décision : LLM de génération (16-17 nov. 2026)
 - Contrainte : projet personnel pour le CV, **zéro coût**. L'API de Claude (payante à l'usage) est écartée.
-- Options gratuites comparées :
-  - **Mistral, offre gratuite « Experiment » (retenue)** : sans carte bancaire (vérification par SMS),
-    ~1 requête/s et ~1 milliard de tokens/mois par modèle. Contrepartie : les requêtes peuvent servir à
-    entraîner les modèles de Mistral, sans importance ici (DEU publics). Une question ≈ 4 000 tokens
-    (5 chunks de ~590 tokens + instructions + réponse) : même 150 questions d'évaluation relancées plusieurs
-    fois restent très loin de la limite.
-  - Google Gemini, offre gratuite : existe mais quotas fortement réduits depuis fin 2025 et changeants.
-  - Ollama en local : gratuit et hors ligne, mais seuls de petits modèles tournent sur le MacBook Air, moins
-    bons pour citer leurs sources et s'abstenir (les deux exigences du projet), et le Mac chauffe vite.
-- Choix : Mistral Small, offre gratuite. Arguments : bon en français, entreprise française (cohérent pour une
-  fintech européenne), API compatible avec le format OpenAI. Ollama gardé en secours (ex. démo en ligne en semaine 8).
+- Premier choix, Mistral (offre gratuite « Experiment »), **abandonné le 17 nov.** : sur un compte neuf, la console
+  affiche « Votre organisation est sur le plan Free. Passez à un plan supérieur pour activer vos clés API ».
+  Mistral a supprimé l'accès gratuit à l'API à l'automne 2026 ; les guides en ligne (et ma première recherche)
+  décrivaient l'ancienne offre. Leçon : vérifier la date des sources sur tout ce qui touche aux prix et aux quotas.
+- Options gratuites restantes (sans carte bancaire) :
+  - **Groq (retenu)** : offre gratuite permanente, limitée seulement par des quotas (requêtes et tokens par minute
+    et par jour, variables selon le modèle) ; ne s'entraîne pas sur les données ; API compatible OpenAI ; très rapide.
+    Modèles open source (Llama, Qwen, GPT-OSS).
+  - Google Gemini (AI Studio) : offre gratuite pour les modèles Flash, mais quotas réduits plusieurs fois depuis
+    fin 2025 et données utilisées pour l'entraînement. Gardé en secours.
+  - Ollama en local : gratuit et hors ligne, mais petits modèles seulement sur le MacBook Air.
+- Choix d'architecture : appeler le LLM via le format OpenAI (base_url + modèle + clé dans `.env`). Changer de
+  fournisseur = changer 3 lignes de `.env`, pas le code. Protège le projet contre les changements d'offres gratuites.
 - Clé d'API dans `.env` (ignoré par git), jamais dans le code.
 
+### Étape 5 : génération (17 nov. 2026)
+- `src/ragf/generation.py` : `formater_passages()` et `construire_messages()` (écrites par moi), `PROMPT_SYSTEME`
+  (5 règles : passages uniquement, citation [n] après chaque affirmation, phrase d'abstention fixe, chiffres avec unité
+  et année, français concis), `creer_client()` et `generer()` (client OpenAI vers Groq, température 0).
+- Clé Groq dans `~/.config/ragf/.env`, hors du dépôt et hors des dossiers partagés avec l'assistant.
+- Notebook 08 : réponse LVMH détaillée et citée (une erreur de classement d'un risque, années mélangées sans être dites) ;
+  abstention correcte sur TotalEnergies (réponse absente des passages, alors que le modèle la connaît sûrement) et sur Danone.
+  Latence : recherche < 1 s, génération 1 à 18 s.
+- Appris : messages `system` (règles) / `user` (passages puis question, la question en dernier) ; numéroter les passages
+  pour des citations courtes, vérifiables et exploitables par le script ; température 0 pour la reproductibilité ;
+  modèle de raisonnement (tokens de réflexion comptés dans les quotas) ; dans une f-string, `{1}` est évalué (donne 1) ;
+  une variable calculée mais jamais utilisée (`n`) signale souvent un oubli.
+
 ### Prochaine étape
-- Étape 5 : génération. Créer le compte Mistral et la clé d'API ; écrire le prompt (répondre uniquement à partir
-  des passages, citer chaque source, dire « je ne sais pas » si l'information manque) ; appel à l'API.
+- Étape 6 : script `python -m ragf.ask "question"` → réponse + sources.
