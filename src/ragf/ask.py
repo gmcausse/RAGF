@@ -6,7 +6,7 @@ Usage, depuis la racine du dépôt (venv activé) :
     python -m ragf.ask "..." --tous          (afficher aussi les passages non cités)
 
 Prérequis : chunks, embeddings et collection Qdrant construits (ragf.ingest, ragf.embeddings,
-ragf.index), clé Groq dans ~/.config/ragf/.env. Un seul programme à la fois peut ouvrir le dossier
+ragf.index), Un seul programme à la fois peut ouvrir le dossier
 Qdrant : fermer le client d'un notebook avant de lancer la commande.
 """
 import argparse
