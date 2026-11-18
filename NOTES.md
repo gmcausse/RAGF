@@ -453,5 +453,53 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
   modèle de raisonnement (tokens de réflexion comptés dans les quotas) ; dans une f-string, `{1}` est évalué (donne 1) ;
   une variable calculée mais jamais utilisée (`n`) signale souvent un oubli.
 
+### Étape 6 : commande `python -m ragf.ask` (18 nov. 2026)
+- `src/ragf/ask.py` : question en argument (+ options `-k`, `--tous`, `--modele-llm`…), chargement du modèle
+  d'embedding, de Qdrant et du client LLM, recherche, génération, puis affichage des **seules sources citées**
+  (et des citations vers des passages inexistants, signe d'une citation inventée). `numeros_cites()` dans
+  `generation.py` (expression régulière `\[(\d+)\]`), réutilisable pour la précision des citations en semaine 4.
+- Tests : `tests/test_generation.py`, `tests/test_ask.py`. **75 tests** au total.
+- Essais : réponse LVMH citée (mêmes erreurs de classement, présentée cette fois sous forme de tableau Markdown) ;
+  abstention sur Danone en 1,3 s (les 18-26 s d'hier venaient bien du quota de tokens par minute).
+- Temps : chargement 10-12 s (modèle bge-m3 rechargé à chaque commande), recherche < 1,5 s, génération 1-3 s.
+  → en semaine 8, une API qui charge le modèle une seule fois au démarrage.
+- Appris : `re.findall` renvoie des chaînes ; `[n]` du LLM = `passages[n - 1]` ; sans vérification, `[0]` donnerait
+  `passages[-1]` (le dernier passage) sans erreur : encore un bug silencieux.
+
+## Bilan de la semaine 3 du planning : baseline RAG (2 au 18 nov. 2026)
+
+**Livrable** : une baseline de bout en bout, montrable en ligne de commande.
+```
+question ─► bge-m3 ─► Qdrant (top-5 cosinus) ─► prompt numéroté ─► gpt-oss-120b (Groq) ─► réponse + sources citées
+```
+
+**Configuration** (ligne « baseline » de `eval/ablation.csv`, scores à mesurer en semaine 4) : chunking naïf
+350 / 35 mots (≈ 590 / 60 tokens), bge-m3 normalisé, recherche vectorielle seule, k = 5, `openai/gpt-oss-120b`
+via Groq (offre gratuite), température 0.
+
+**Ce que la baseline fait bien** : elle n'invente pas (abstention correcte quand les passages ne contiennent pas
+la réponse) et chaque affirmation est citée et vérifiable.
+
+**Ses défauts, et l'amélioration prévue pour chacun** (à mesurer une par une) :
+
+| Défaut observé | Exemple | Amélioration prévue |
+|---|---|---|
+| bon document, mauvais passage | CA de TotalEnergies : « Produits des ventes », dans un tableau, absent du top 5 | BM25 (sem. 5), routeur DuckDB (sem. 6) |
+| années mélangées | facteurs de risque LVMH : passages 2023, 2024 et 2025 | filtres de métadonnées (sem. 5) |
+| chunks à cheval sur deux sections (25 à 50 %) | passage « Le Bon Marché » qui contient le tableau des risques | chunking structuré (sem. 5) |
+| classement peu précis (scores serrés, 0,01 à 0,05 d'écart) | toutes les questions | reranker (sem. 5) |
+| erreurs de fidélité dans la génération | risques mal classés, niveaux de criticité inventés | mesure par LLM-juge (sem. 4), puis prompt |
+
+**Contraintes découvertes**
+- Mistral n'a plus d'offre d'API gratuite → Groq. Quotas : 8 000 tokens/min et 200 000 tokens/jour (≈ 35 questions
+  par jour) : l'évaluation de la semaine 4 devra en tenir compte.
+- La réponse du LLM change avec la seule mise en forme du prompt : ne jamais juger un prompt sur un exemple.
+
+**Bilan personnel** : écrit moi-même `fenetres` (version de départ), `aplatir_mots`, `encoder_chunks`,
+`construire_points`, `rechercher`, `formater_passages`, `construire_messages` ; la plomberie (écriture sur disque,
+commandes, tests) a été écrite avec l'assistant puis relue. Points à retravailler : ranger le résultat de chaque
+appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une variable calculée est bien utilisée.
+
 ### Prochaine étape
-- Étape 6 : script `python -m ragf.ask "question"` → réponse + sources.
+- Semaine 4 : jeu d'évaluation v1 (questions des 4 types, réponses attendues, métriques), puis premier score de la
+  baseline dans `eval/ablation.csv`. Décider comment tenir dans les quotas Groq.
