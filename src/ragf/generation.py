@@ -10,6 +10,7 @@ Sécurité : la clé d'API est lue dans ~/.config/ragf/.env, hors du dépôt. El
 affichée, ni dans un message d'erreur, ni dans un notebook.
 """
 import os
+import re
 from pathlib import Path
 
 CHEMIN_ENV = Path.home() / ".config" / "ragf" / ".env"
@@ -60,7 +61,7 @@ def creer_client():
 
     Lève une erreur claire si la clé est absente, sans jamais l'afficher.
     """
-    from dotenv import load_dotenv  # imports ici : le reste du module s'importe sans ces paquets
+    from dotenv import load_dotenv
     from openai import OpenAI
 
     load_dotenv(CHEMIN_ENV)
@@ -82,3 +83,16 @@ def generer(question: str, passages: list[dict], client, modele: str = MODELE_PA
         temperature=0,
     )
     return reponse.choices[0].message.content
+
+
+def numeros_cites(reponse: str) -> list[int]:
+    """Numéros des passages cités dans la réponse, sans doublons, dans l'ordre d'apparition.
+
+    Exemple : "La dette baisse [2]. Les ventes montent [1][2]." -> [2, 1]
+    Seules les citations au format du prompt sont reconnues : [n]. "[1, 2]" n'est pas compté.
+    Sert à afficher les sources citées (ragf.ask) et à mesurer la précision des citations (semaine 4).
+    """
+    trouves = re.findall(r"\[(\d+)\]", reponse)
+    numeros = [int(t) for t in trouves]
+    return list(dict.fromkeys(numeros))
+

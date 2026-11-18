@@ -433,6 +433,12 @@ Configuration de la baseline (ligne « Baseline » du tableau d'ablation) :
 - Choix d'architecture : appeler le LLM via le format OpenAI (base_url + modèle + clé dans `.env`). Changer de
   fournisseur = changer 3 lignes de `.env`, pas le code. Protège le projet contre les changements d'offres gratuites.
 - Clé d'API dans `.env` (ignoré par git), jamais dans le code.
+- Quotas de l'offre gratuite Groq pour `openai/gpt-oss-120b` (relevés le 18 nov. 2026, console > Limits) :
+  30 requêtes/min, 1 000 requêtes/jour, **8 000 tokens/min**, **200 000 tokens/jour**. Une question ≈ 5 000 à 6 000 tokens
+  (≈ 4 000 de prompt + raisonnement + réponse) → ~1 question par minute, et ~35 questions par jour au maximum.
+  Conséquence pour l'évaluation (semaine 4) : 60 questions ne tiennent pas en une journée avec ce modèle, encore moins
+  avec un LLM-juge. Pistes : limiter le raisonnement, réduire la taille du prompt, étaler sur deux jours.
+  `gpt-oss-20b` a exactement les mêmes quotas (30 / 1K / 8K / 200K) : il ne règle pas le problème à lui seul.
 
 ### Étape 5 : génération (17 nov. 2026)
 - `src/ragf/generation.py` : `formater_passages()` et `construire_messages()` (écrites par moi), `PROMPT_SYSTEME`
