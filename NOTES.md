@@ -503,3 +503,77 @@ appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une
 ### Prochaine étape
 - Semaine 4 : jeu d'évaluation v1 (questions des 4 types, réponses attendues, métriques), puis premier score de la
   baseline dans `eval/ablation.csv`. Décider comment tenir dans les quotas Groq.
+
+## Semaine 4 du planning : jeu d'évaluation v1 (26 nov. → 1er déc. 2026)
+
+### Étape 0 : concepts (26 nov.)
+- Deux familles de métriques. **Recherche** (sans LLM, gratuites) : Recall@k, MRR. **Génération** (avec LLM) :
+  abstention, exactitude numérique, précision des citations, fidélité (LLM-juge).
+- Pertinence d'un chunk décidée par **pages** (entreprise, année du rapport, page), jamais par `chunk_id` :
+  les identifiants changeront avec le chunking de la semaine 5.
+- **Exactitude ≠ fidélité** : fidèle mais fausse = mauvais passage retrouvé (problème de recherche) ;
+  exacte mais infidèle = le LLM répond de mémoire (problème de génération). Mesurer les deux dit quelle brique réparer.
+- **30 % des questions mises de côté** (lot `test`) : choisir des réglages en regardant les scores revient à
+  « entraîner » le système sur ces questions ; seul un lot jamais regardé mesure la vraie performance.
+  Avec ~40 questions, une question vaut 2-3 points : un écart de 2-3 points est du bruit.
+- Quota Groq : une passe de génération sur ~42 questions ≈ 230 000 tokens > quota du jour (200 000) →
+  enregistrer les réponses sur disque, pouvoir reprendre une évaluation interrompue, juge sur peu de tokens.
+
+### Étapes 1-2 : jeu d'évaluation (1er déc.)
+- `eval/questions.jsonl` : **60 questions** (24 chiffres, 12 comparaisons, 12 qualitatives, 12 pièges),
+  lot `test` = 18 questions tirées au hasard (stratifié par type, graine 20261201), pilote q001-q010 en `dev`.
+- `eval/README.md` : format, conventions, règle de pertinence, métriques, lots.
+- Format en **preuves** : une preuve par information nécessaire, chacune avec des **sources alternatives**
+  (un chiffre de l'exercice N est aussi dans le DEU N+1). Sans ça, une comparaison et un comparatif se confondent.
+- **`pages` = position dans le fichier PDF**, pas le numéro imprimé (Engie, LVMH : +2 ; TotalEnergies : +0).
+  Même convention que Docling, donc que `page_debut` / `page_fin`.
+- Règle de pertinence : une page compte si elle suffit pour répondre (bon chiffre, bonne année, libellé clair).
+  Exclus : tableaux de variation des capitaux propres, sous-périmètres de même valeur, coïncidences.
+  Règle fixée avant tout score.
+- Questions et pages préparées par l'assistant (valeurs ESEF + recherche dans les PDF, 405 couples page/valeur
+  vérifiés), relues par moi : pilote vérifié page par page, qualitatives q041-q050 relues (pages ajoutées pour
+  q043, q049 ; q046 découpée en deux preuves).
+- Découvertes dans les données :
+  - TotalEnergies : « chiffre d'affaires » = 214 550 M$ (avec droits d'accises) dans les comptes, mais
+    « chiffre d'affaires net » = produits des ventes = 195 610 M$ dans les tableaux de durabilité → toujours
+    écrire « produits des ventes » (constat de la semaine 3 à corriger).
+  - DEU TotalEnergies 2025 p52 : résultat net 2025 = 13 217 (faute de frappe), 13 127 partout ailleurs (q014).
+  - Docling, Engie 2025 : ligature « fi » mal extraite (« ˱nanciers », « ef˱cacité ») → BM25 pénalisé.
+  - Fil des `sections` faux dans beaucoup de chunks (anciens titres empilés) → à corriger avant de s'en servir.
+  - Engie 2023 p68 : « 52 Mt » pour le scope 3, autre grandeur que les 52 Mt de la production d'énergie.
+
+### Étape 3 : métriques de recherche et `run_eval` (1er déc.)
+- `src/ragf/evaluation.py` (fonctions pures) : `chunk_couvre_preuve`, `recall`, `rang_reciproque`, `moyenne`.
+  `tests/test_evaluation.py` : 17 tests. **92 tests** au total.
+- `src/ragf/run_eval.py` : `python -m ragf.run_eval` (lot dev), une seule recherche à k = 20 par question
+  (les 5 premiers = recherche à k = 5), résultats par question dans `eval/resultats/`, ligne de la configuration
+  dans `eval/ablation.csv` (colonne `recall_at_20` ajoutée). 42 questions en 2,7 s, aucun appel à Groq.
+- **Premier score de la baseline** (33 questions avec preuves) :
+
+| groupe | n | R@5 | R@20 | MRR |
+|---|---|---|---|---|
+| tous | 33 | 0,258 | 0,611 | 0,260 |
+| chiffre | 17 | 0,176 | 0,529 | 0,164 |
+| comparaison | 8 | 0,375 | 0,646 | 0,379 |
+| qualitatif | 8 | 0,312 | 0,750 | 0,348 |
+
+- Analyse des 165 chunks du top 5 : 75 % du bon DEU, 25 % de la bonne entreprise mais d'une autre année,
+  **0 % d'une autre entreprise**. 24 des 26 questions ratées ont le bon DEU dans leur top 5, mais pas la bonne page.
+  → le problème principal est de trouver le bon passage dans le bon document ; le filtre par année ne suffira pas.
+- R@20 (0,61) ≫ R@5 (0,26) : plus d'un tiers des preuves sont trouvées mais classées entre 6 et 20.
+- Choix pour la semaine 5 : **recherche hybride d'abord** (BM25 peut faire entrer de nouvelles pages dans le top 20 :
+  R@5 et R@20 peuvent monter), **puis reranker** (ne change que l'ordre : R@20 inchangé, R@5 plafonné au R@20).
+- Appris (bugs silencieux trouvés en revue ou par les tests) : itérer sur un dict parcourt ses clés
+  (`preuve` au lieu de `preuve["sources"]`) ; `pass` ne saute rien, c'est `continue` ; `continue` vs `break`
+  (compter une preuve deux fois) ; `<` exclut les bornes ; `len(preuve)` vs `len(preuves)` ; `+= 0` ;
+  `is` seulement pour `None`, `==` pour les valeurs ; tester `nombre == 0` et non `somme == 0` ;
+  un `assert` vide casse tout le fichier de tests ; deux tests de même nom : le second écrase le premier.
+  Un bug dans une métrique ne plante pas : il donne un score plausible et faux → tests indispensables.
+- Bilan personnel : écrit moi-même `chunk_couvre_preuve`, `recall`, `rang_reciproque`, `moyenne` (corrigée par
+  l'assistant pour le cas « que des zéros ») et leurs tests ; `evaluer_question` et la plomberie de `run_eval`
+  écrites par l'assistant puis expliquées.
+
+### Prochaine étape
+- Étape 4 : métriques de génération (abstention, exactitude numérique, précision des citations, fidélité),
+  réponses du LLM enregistrées sur disque, évaluation complète répartie sur deux jours (quota Groq).
+- Étape 5 : bilan de la semaine 4 et ligne `baseline` complète dans `ablation.csv`.
