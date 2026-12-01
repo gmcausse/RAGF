@@ -57,7 +57,7 @@ La règle est fixée **avant** de mesurer la baseline : on ne modifie pas une an
 **Recherche** (sans LLM, gratuites) — sur les questions qui ont des preuves :
 - un chunk est **pertinent** pour une preuve s'il a la bonne entreprise, la bonne année de rapport, et si `[page_debut, page_fin]` contient une page d'une de ses sources ;
 - **Recall@k** : part des preuves dont au moins un chunk pertinent est dans le top-k (moyenne par question). Mesuré à k = 5 (ce que voit le LLM) et k = 20 (ce qu'un reranker pourrait récupérer) ;
-- **MRR** : 1 / rang du premier chunk pertinent (0 s'il n'y en a pas), en moyenne.
+- **MRR** : 1 / rang du premier chunk pertinent parmi les 20 premiers (0 s'il n'y en a pas), en moyenne. Colonne `mrr` d'`ablation.csv`.
 
 **Génération** (avec LLM, coûteuses) :
 - **abstention** : hallucinations (réponse à une question piège) et faux refus (abstention alors que la réponse est dans les passages), comptés séparément ;
