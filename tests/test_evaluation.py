@@ -1,4 +1,4 @@
-from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne
+from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne, est_abstention, classer_reponse
 
 # Une preuve avec une seule source : Engie, DEU 2025, page 357 (position dans le PDF).
 PREUVE = {"element": "total actif au 31/12/2025",
@@ -73,3 +73,53 @@ def test_moyenne_que_des_none():
 def test_moyenne_de_zeros_vaut_zero():
     # une somme nulle n'est pas une absence de valeurs : un échec complet doit apparaître comme 0
     assert moyenne([0.0, 0.0]) == 0.0
+
+
+MESSAGE = "Je ne trouve pas cette information dans les documents fournis."
+
+
+def test_abstention_message_exact():
+    assert est_abstention(MESSAGE, MESSAGE)
+
+
+def test_abstention_mise_en_forme_ignoree():
+    # guillemets, gras, retour à la ligne, point final oublié : toujours une abstention
+    assert est_abstention(f"« {MESSAGE} »", MESSAGE)
+    assert est_abstention(f'"{MESSAGE}"', MESSAGE)
+    assert est_abstention(f"**{MESSAGE}**\n", MESSAGE)
+    assert est_abstention(MESSAGE.rstrip("."), MESSAGE)
+
+
+def test_abstention_vraie_reponse():
+    assert not est_abstention("Le chiffre d'affaires s'élève à 73 812 millions d'euros [1].", MESSAGE)
+
+
+def test_abstention_puis_reponse_quand_meme():
+    # commence par le message mais répond ensuite : ce n'est pas une abstention
+    assert not est_abstention(f"{MESSAGE} Toutefois, le passage [2] indique 4 106 M€.", MESSAGE)
+
+
+QUESTION_PIEGE = {"type": "piege", "preuves": []}
+QUESTION_SIMPLE = {"type": "chiffre", "preuves": [PREUVE]}
+QUESTION_COMPARAISON = {"type": "comparaison", "preuves": [PREUVE, PREUVE_LVMH]}
+REPONSE = "Le total de l'actif s'élève à 169 249 millions d'euros [1]."
+
+
+def test_classer_piege():
+    assert classer_reponse(QUESTION_PIEGE, [LEURRE], MESSAGE, MESSAGE) == "piege_abstention"
+    assert classer_reponse(QUESTION_PIEGE, [LEURRE], REPONSE, MESSAGE) == "piege_reponse"
+
+
+def test_classer_preuves_dans_les_passages():
+    assert classer_reponse(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], REPONSE, MESSAGE) == "reponse_avec_preuves"
+    assert classer_reponse(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], MESSAGE, MESSAGE) == "faux_refus"
+
+
+def test_classer_preuves_absentes():
+    assert classer_reponse(QUESTION_SIMPLE, [LEURRE], MESSAGE, MESSAGE) == "abstention_justifiee"
+    assert classer_reponse(QUESTION_SIMPLE, [LEURRE], REPONSE, MESSAGE) == "reponse_sans_preuves"
+
+
+def test_classer_comparaison_une_seule_preuve():
+    # une preuve sur deux : la réponse n'était pas complètement disponible, s'abstenir est justifié
+    assert classer_reponse(QUESTION_COMPARAISON, [BON_ENGIE], MESSAGE, MESSAGE) == "abstention_justifiee"

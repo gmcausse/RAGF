@@ -89,3 +89,59 @@ def moyenne(valeurs):
     if nombre == 0:  # aucune valeur gardée (liste vide ou que des None)
         return None
     return somme / nombre
+
+
+# ---------------------------------------------------------------------------
+# Métriques de génération (calculées sur les réponses enregistrées, sans appel au LLM)
+# ---------------------------------------------------------------------------
+
+def est_abstention(reponse, message_abstention):
+    """Indique si la réponse du LLM est le message d'abstention (à la mise en forme près).
+
+    Le LLM peut entourer le message de guillemets (« », "), de gras (**), d'espaces ou de
+    retours à la ligne, ou oublier le point final : on compare après normalisation.
+    Exemple : '« Je ne trouve pas cette information dans les documents fournis. »' -> True
+    """
+
+    def normalize(texte):
+        texte = texte.replace("«", "")
+        texte = texte.replace("»", "")
+        texte = texte.replace('"', "")
+        texte = texte.replace("*", "")
+        texte = texte.strip()
+        texte = texte.rstrip(".")
+        return texte
+
+    return normalize(reponse) == normalize(message_abstention)
+
+                
+
+
+def classer_reponse(question, passages, reponse, message_abstention):
+    """Range une réponse du LLM dans une des six catégories de l'abstention.
+
+    question : la ligne de questions.jsonl ("type", "preuves", ...).
+    passages : les passages envoyés au LLM (enregistrés avec la réponse).
+    reponse  : le texte de la réponse du LLM.
+
+    Questions pièges : "piege_abstention" (réussite) ou "piege_reponse" (à classer à la main).
+    Autres questions, selon que TOUTES les preuves étaient dans les passages et que le LLM s'est abstenu :
+        toutes les preuves + réponse     -> "reponse_avec_preuves"
+        toutes les preuves + abstention  -> "faux_refus"
+        preuves manquantes + abstention  -> "abstention_justifiee"
+        preuves manquantes + réponse     -> "reponse_sans_preuves"
+    """
+
+    abstention = est_abstention(reponse, message_abstention)
+    if question["type"] == "piege":
+        if abstention :
+            return "piege_abstention"
+        return "piege_reponse"
+    preuves_completes = recall(passages, question["preuves"], len(passages)) == 1.0
+    if preuves_completes and not abstention:
+        return "reponse_avec_preuves"
+    if preuves_completes and abstention:
+        return "faux_refus"
+    if not preuves_completes and not abstention:
+        return "reponse_sans_preuves"
+    return "abstention_justifiee"

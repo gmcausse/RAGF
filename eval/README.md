@@ -27,7 +27,7 @@ Questions annotées pour mesurer la baseline puis chaque amélioration (tableau 
 | `lot` | `dev` (réglages) ou `test` (mesure finale uniquement) | toutes les métriques |
 | `preuves` | Ce qu'il faut retrouver pour répondre : **une preuve par information nécessaire** | Recall@k, MRR, précision des citations |
 | `preuves[].sources` | Endroits **alternatifs** où trouver cette information (un même chiffre peut être dans plusieurs DEU) | idem |
-| `valeurs` | Chiffres attendus, dans l'unité indiquée | exactitude numérique |
+| `valeurs` | Chiffres attendus, dans l'unité indiquée. `derivee: true` = valeur calculée (écart, variation, %), exclue du score principal d'exactitude : elle teste l'arithmétique du LLM, pas le RAG | exactitude numérique |
 | `elements_cles` | 3 ou 4 idées qui doivent figurer dans une réponse qualitative | complétude (LLM-juge) |
 | `abstention_attendue` | `true` pour les questions pièges | abstention |
 | `a_verifier` | `true` tant qu'une annotation n'a pas été relue à la main | `run_eval.py` refuse ces questions |
@@ -60,7 +60,7 @@ La règle est fixée **avant** de mesurer la baseline : on ne modifie pas une an
 - **MRR** : 1 / rang du premier chunk pertinent parmi les 20 premiers (0 s'il n'y en a pas), en moyenne. Colonne `mrr` d'`ablation.csv`.
 
 **Génération** (avec LLM, coûteuses) :
-- **abstention** : hallucinations (réponse à une question piège) et faux refus (abstention alors que la réponse est dans les passages), comptés séparément ;
+- **abstention** : hallucinations (réponse à une question piège) et faux refus (abstention alors que la réponse est dans les passages), comptés séparément. Une réponse qui **corrige une prémisse fausse** sans l'accepter compte comme une réussite ;
 - **exactitude numérique** : chiffres extraits de la réponse, normalisés, comparés aux `valeurs` avec la tolérance ;
 - **précision des citations** : part des passages cités (`numeros_cites`) qui sont pertinents ;
 - **fidélité** (LLM-juge) : chaque affirmation est appuyée par les passages cités. Juge validé à la main sur une dizaine de cas.

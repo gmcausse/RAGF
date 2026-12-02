@@ -577,3 +577,7 @@ appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une
 - Étape 4 : métriques de génération (abstention, exactitude numérique, précision des citations, fidélité),
   réponses du LLM enregistrées sur disque, évaluation complète répartie sur deux jours (quota Groq).
 - Étape 5 : bilan de la semaine 4 et ligne `baseline` complète dans `ablation.csv`.
+- ⚠️ **À ne pas oublier (précision des citations)** : le LLM cite parfois avec des crochets pleine largeur
+  `【3】` au lieu de `[3]` (réponse à q003, 2 déc.). `numeros_cites` ne reconnaît que `[n]` → l'adapter
+  (et ses tests) avant de calculer la précision des citations, sinon citations comptées comme absentes.
+- À prévoir aussi pour l'exactitude numérique : chiffres en gras (`**37 770 millions d'euros**`).
