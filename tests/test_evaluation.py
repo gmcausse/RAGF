@@ -1,4 +1,4 @@
-from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne, est_abstention, classer_reponse
+from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne, est_abstention, classer_reponse, extraire_nombres, valeur_retrouvee, exactitude
 
 # Une preuve avec une seule source : Engie, DEU 2025, page 357 (position dans le PDF).
 PREUVE = {"element": "total actif au 31/12/2025",
@@ -123,3 +123,71 @@ def test_classer_preuves_absentes():
 def test_classer_comparaison_une_seule_preuve():
     # une preuve sur deux : la réponse n'était pas complètement disponible, s'abstenir est justifié
     assert classer_reponse(QUESTION_COMPARAISON, [BON_ENGIE], MESSAGE, MESSAGE) == "abstention_justifiee"
+
+
+def test_extraire_milliers_et_decimales():
+    # espace fine insécable ( ) entre les milliers, virgule décimale
+    assert extraire_nombres("27 263 et 57,2") == [(27263.0, None), (57.2, None)]
+
+
+def test_extraire_echelle_et_gras():
+    assert extraire_nombres("**4,4 milliards d’euros** en 2024 [1]") == [(4.4, "milliards"), (2024.0, None), (1.0, None)]
+
+
+def test_extraire_unite_n_est_pas_une_echelle():
+    # « G$ » = milliards de dollars ; « GW » = gigawatts, une unité : pas d'échelle
+    assert extraire_nombres("15,8 G$") == [(15.8, "G")]
+    assert extraire_nombres("57,2 GW") == [(57.2, None)]
+
+
+def test_extraire_virgule_suivie_d_une_espace():
+    # « scopes 1, 2 et 3 » : trois nombres, pas un décimal
+    assert extraire_nombres("scopes 1, 2 et 3") == [(1.0, None), (2.0, None), (3.0, None)]
+
+
+def test_valeur_retrouvee_en_millions():
+    nombres = extraire_nombres("Les produits des ventes s'élèvent à **195 610 millions de dollars** en 2024 [1].")
+    assert valeur_retrouvee(nombres, 195610, "MUSD", 0.005)
+
+
+def test_valeur_retrouvee_en_milliards_arrondis():
+    # « 195,6 milliards » = 195 600 millions : écart de 0,005 %, dans la tolérance de 0,5 %
+    assert valeur_retrouvee(extraire_nombres("195,6 milliards de dollars"), 195610, "MUSD", 0.005)
+
+
+def test_valeur_d_une_autre_annee_refusee():
+    # 218 945 = produits des ventes 2023 : 12 % d'écart, refusé
+    assert not valeur_retrouvee(extraire_nombres("218 945 millions de dollars"), 195610, "MUSD", 0.005)
+
+
+def test_valeur_grandeur_voisine_refusee():
+    # q028 : 2 300 boutiques (Mode et Maroquinerie) au lieu de 6 283 (groupe)
+    assert not valeur_retrouvee(extraire_nombres("Environ 2 300 boutiques au 31 décembre 2025 [1]."), 6283, "boutiques", 0)
+
+
+def test_valeur_echelle_ignoree_hors_millions():
+    # « G » ne multiplie que si la valeur attendue est en millions
+    assert valeur_retrouvee(extraire_nombres("3,01 € par action"), 3.01, "EUR", 0.005)
+
+
+QUESTION_COMPARAISON_CHIFFREE = {"type": "comparaison", "valeurs": [
+    {"valeur": 4106, "unite": "MEUR", "tolerance": 0.005, "derivee": False},
+    {"valeur": 12550, "unite": "MEUR", "tolerance": 0.005, "derivee": False},
+    {"valeur": 8444, "unite": "MEUR", "tolerance": 0.005, "derivee": True}]}
+
+
+def test_exactitude_toutes_les_valeurs():
+    reponse = "LVMH (12 550 M€ [2]) devance Engie (4 106 M€ [1])."
+    assert exactitude(QUESTION_COMPARAISON_CHIFFREE, reponse) == 1.0   # l'écart (dérivé) n'est pas exigé
+
+
+def test_exactitude_une_valeur_sur_deux():
+    assert exactitude(QUESTION_COMPARAISON_CHIFFREE, "Engie : 4 106 M€ [1].") == 0.5
+
+
+def test_exactitude_abstention_vaut_zero():
+    assert exactitude(QUESTION_COMPARAISON_CHIFFREE, MESSAGE) == 0.0
+
+
+def test_exactitude_sans_valeur_a_verifier():
+    assert exactitude({"type": "piege", "valeurs": []}, MESSAGE) is None

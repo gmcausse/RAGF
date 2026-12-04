@@ -4,16 +4,17 @@ Usage, depuis la racine du dépôt (venv activé) :
     python -m ragf.noter_reponses                 (configuration « baseline », lot dev)
 
 Entrées : eval/questions.jsonl et eval/reponses/<configuration>_<lot>.jsonl (ragf.generer_reponses).
-Pour l'instant : abstention (six catégories, voir evaluation.classer_reponse).
-À venir : exactitude numérique, précision des citations.
+Abstention (six catégories, voir evaluation.classer_reponse), exactitude numérique (valeurs non dérivées),
+latence. Les scores du lot dev sont écrits dans eval/ablation.csv. À venir : précision des citations, fidélité.
 """
 import argparse
 from collections import Counter
 from pathlib import Path
 
-from ragf.evaluation import classer_reponse
+from ragf.evaluation import classer_reponse, exactitude, moyenne
 from ragf.generation import MESSAGE_ABSTENTION
 from ragf.jsonl import lire_jsonl
+from ragf.run_eval import maj_ablation
 
 ORDRE = ["piege_abstention", "piege_reponse",
          "reponse_avec_preuves", "faux_refus", "abstention_justifiee", "reponse_sans_preuves"]
@@ -54,6 +55,30 @@ def main():
     bonnes = sum(compte[c] for c in BONNE_DECISION)
     print(f"Bonne décision répondre / s'abstenir : {taux(bonnes, len(reponses))}"
           " (avant classement manuel des piege_reponse)")
+
+    # --- Exactitude numérique (questions qui ont des valeurs non dérivées) ---
+    exact = {r["id"]: exactitude(questions[r["id"]], r["reponse"]) for r in reponses}
+    notees = [i for i, e in exact.items() if e is not None]
+    repondues = [i for i in notees if categories[i] not in ("abstention_justifiee", "faux_refus")]
+    bout_en_bout = moyenne([exact[i] for i in notees])
+    print(f"\nExactitude numérique ({len(notees)} questions chiffrées ou de comparaison)")
+    print(f"  de bout en bout (abstention = 0)       : {bout_en_bout:.3f}")
+    print(f"  sur les {len(repondues)} réponses données          : {moyenne([exact[i] for i in repondues]):.3f}")
+    for cat in ("reponse_avec_preuves", "reponse_sans_preuves"):
+        ids = [i for i in repondues if categories[i] == cat]
+        if ids:
+            print(f"  {cat:<22} ({len(ids):>2}) : {moyenne([exact[i] for i in ids]):.3f}   "
+                  + " ".join(f"{i}={exact[i]:.1f}" for i in sorted(ids)))
+
+    latence = moyenne([r["latence_s"] for r in reponses])
+    print(f"\nLatence moyenne (recherche + génération) : {latence:.1f} s")
+
+    if args.lot == "dev":
+        maj_ablation(Path("eval/ablation.csv"), args.configuration,
+                     {"exactitude_num": round(bout_en_bout, 3),
+                      "abstention_correcte": round(bonnes / len(reponses), 3),
+                      "latence_s": round(latence, 1)})
+        print(f"eval/ablation.csv : ligne « {args.configuration} » mise à jour")
 
     a_lire = [r for r in reponses if categories[r["id"]] in ("piege_reponse", "reponse_sans_preuves")]
     if a_lire:

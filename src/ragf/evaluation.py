@@ -1,9 +1,10 @@
-"""Métriques d'évaluation de la recherche (Recall@k, MRR).
+"""Métriques d'évaluation : recherche (Recall@k, MRR) et génération (abstention, exactitude numérique).
 
-Fonctions pures : elles prennent des chunks (payloads renvoyés par rechercher())
-et des preuves (lues dans eval/questions.jsonl), sans appel à Qdrant ni au LLM.
+Fonctions pures : elles prennent des chunks (payloads renvoyés par rechercher()), des preuves
+(lues dans eval/questions.jsonl) et des réponses enregistrées, sans appel à Qdrant ni au LLM.
 Conventions (pages, règle de pertinence) : voir eval/README.md.
 """
+import re
 
 
 def chunk_couvre_preuve(chunk, preuve):
@@ -145,3 +146,79 @@ def classer_reponse(question, passages, reponse, message_abstention):
     if not preuves_completes and not abstention:
         return "reponse_sans_preuves"
     return "abstention_justifiee"
+
+
+# Un nombre écrit à la française, suivi éventuellement d'un mot d'échelle.
+#   (?<![\d,])                  pas collé à un chiffre ou une virgule avant (on ne commence pas au milieu d'un nombre)
+#   \d{1,3}(?:[   ]\d{3})+   1 à 3 chiffres puis des groupes de 3 séparés par une espace
+#                               (normale, insécable ou fine insécable) : « 27 263 », « 195 610 »
+#   |\d+                        ou des chiffres sans séparateur : « 2025 », « 57 »
+#   (?:,\d+)?                   partie décimale éventuelle : « ,2 » dans « 57,2 »
+#   (?!\d)                      pas suivi d'un chiffre
+#   \s*(milliards?|Mds?|G|millions?|M)(?![a-zA-Z])   mot d'échelle éventuel, pas suivi d'une lettre
+#                               (« G$ » et « M€ » oui ; « GW » et « Mt » non : ce sont des unités, pas des échelles)
+MOTIF_NOMBRE = re.compile(
+    r"(?<![\d,])(?P<nombre>(?:\d{1,3}(?:[   ]\d{3})+|\d+)(?:,\d+)?)(?!\d)"
+    r"(?:\s*(?P<echelle>milliards?|Mds?|G|millions?|M)(?![a-zA-Z]))?"
+)
+
+
+def extraire_nombres(texte):
+    """Nombres présents dans un texte, avec leur mot d'échelle éventuel.
+
+    Renvoie une liste de couples (nombre, echelle) : nombre est un float, echelle une chaîne
+    (« milliards », « M »…) ou None.
+    Exemple : "**4,4 milliards d'euros** en 2024 [1]" -> [(4.4, "milliards"), (2024.0, None), (1.0, None)]
+    """
+    nombres = []
+    for correspondance in MOTIF_NOMBRE.finditer(texte):
+        brut = correspondance.group("nombre")          # ex. "27\u202f263,5"
+        for espace in (" ", "\u00a0", "\u202f"):     # espace normale, insécable, fine insécable
+            brut = brut.replace(espace, "")             # "27263,5"
+        nombre = float(brut.replace(",", "."))         # 27263.5
+        nombres.append((nombre, correspondance.group("echelle")))
+    return nombres
+
+
+ECHELLES_MILLIARD = {"milliard", "milliards", "Md", "Mds", "G"}
+UNITES_EN_MILLIONS = {"MEUR", "MUSD"}
+
+
+def valeur_retrouvee(nombres, valeur, unite, tolerance):
+    """Indique si la valeur attendue figure parmi les nombres extraits d'une réponse.
+
+    nombres   : liste de couples (nombre, echelle) renvoyée par extraire_nombres().
+    valeur    : valeur attendue, dans l'unité `unite` (ex. 195610 pour 195 610 M$).
+    unite     : unité de la valeur attendue ("MUSD", "MEUR", "EUR", "GW", ...).
+    tolerance : écart relatif accepté (0.005 = 0,5 %).
+
+    Pour une valeur en millions, un nombre suivi de « milliards » (ou Md, G) est multiplié par 1 000 :
+    « 195,6 milliards » est retrouvé pour 195 610 millions.
+    """
+    for nombre, echelle in nombres:
+        if unite in UNITES_EN_MILLIONS and echelle in ECHELLES_MILLIARD:
+            nombre = nombre * 1000                       # milliards -> millions
+        if abs(nombre - valeur) <= tolerance * abs(valeur):
+            return True                                  # un seul nombre suffit
+    return False
+
+
+def exactitude(question, reponse):
+    """Part des valeurs attendues (non dérivées) retrouvées dans la réponse.
+
+    question : la ligne de questions.jsonl ("valeurs", chacune avec "valeur", "unite", "tolerance", "derivee").
+    reponse  : le texte de la réponse du LLM.
+
+    Renvoie un float entre 0 et 1, ou None si la question n'a aucune valeur à vérifier
+    (question piège ou qualitative). Une abstention ne contient pas la valeur : elle compte 0.
+    Les valeurs dérivées (écart, variation, %) sont ignorées : elles testent le calcul du LLM, pas le RAG.
+    """
+    attendues = [v for v in question["valeurs"] if not v.get("derivee")]
+    if not attendues:
+        return None
+    nombres = extraire_nombres(reponse)                  # une seule extraction pour toutes les valeurs
+    trouvees = 0
+    for v in attendues:
+        if valeur_retrouvee(nombres, v["valeur"], v["unite"], v["tolerance"]):
+            trouvees += 1
+    return trouvees / len(attendues)
