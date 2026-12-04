@@ -573,6 +573,43 @@ appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une
   l'assistant pour le cas « que des zéros ») et leurs tests ; `evaluer_question` et la plomberie de `run_eval`
   écrites par l'assistant puis expliquées.
 
+### Audit des annotations (4 déc.)
+- Lecture des 12 réponses `reponse_sans_preuves` : 6 erreurs de « grandeur voisine » (q003, q028 : branche Mode
+  et Maroquinerie au lieu du groupe ; q014 : résultat net ajusté ; q019, q021 : guidance au lieu du réalisé ;
+  q020 : comptes sociaux d'ENGIE SA au lieu des comptes consolidés), 2 réponses partielles honnêtes (q044, q046)
+  et 4 réponses justes venues de pages non annotées.
+- Pages ajoutées selon la règle de pertinence (page suffisante pour répondre), lot dev uniquement :
+  q023 (LVMH 2024 p360-361, 2025 p366-367 : note sur les stocks, oubliées car « stocks » n'était pas sur la ligne
+  du chiffre), q007 (TotalEnergies 2025 p176, 181, 304), q050 (p304), q042 (18 pages citant les 5 secteurs).
+- Biais connu : un audit guidé par les réponses n'ajoute que les pages trouvées par le système → hausse asymétrique.
+  Garde-fous : décision par la règle, lot test non touché, scores avant / après notés ci-dessous.
+- Scores de recherche (lot dev, 33 questions) avant → après l'audit :
+  R@5 0,258 → **0,348**, R@20 0,611 → **0,641**, MRR 0,260 → **0,325** ;
+  qualitatif R@5 0,312 → 0,562 ; chiffre 0,176 → 0,235 ; comparaison inchangé (0,375).
+  Abstention : bonne décision 71 % → 79 %, réponse sans les preuves 46 % → 39 %.
+- **Audit systématique des chiffres** (indépendant des réponses du système, donc lots dev ET test) : pour chaque
+  valeur non dérivée, toutes les pages des DEU de l'entreprise qui contiennent le chiffre sans être annotées
+  (107 candidates), tranchées avec la règle. Ajoutées : q012 (p54), q017 et q031 (« Chiffres d'affaires » au pluriel,
+  notes par zone géographique, tableaux de taxonomie), q018 (p316, p395), q026 (graphiques de production p8-9),
+  q028 (p391), q029 (p7, nouvelle source DEU 2025 p636), q032 (tableaux de ventes trimestrielles et par zone).
+  Écartées : tableaux de variation des capitaux propres, coïncidences (nombre d'actions = 2 434, couverture de
+  change = 1 570, exposition nette = 3 827…), sous-périmètres, graphiques sans année lisible (LVMH p4, dividendes
+  TotalEnergies), chiffre ambigu (Engie 2024 p119), trésorerie d'ouverture (Engie 2025 p360).
+- **Seconde passe, plus de contexte** (10 lignes autour du chiffre + titre de section, image de la page si besoin) :
+  tous les ajouts confirmés ; 3 exclusions corrigées en ajouts : Engie 2024 p119 (colonnes 2017 / 2024 : non ambigu),
+  LVMH 2025 p4 (graphique des boutiques avec ses années), LVMH 2025 p322 (« Évolution du résultat opérationnel
+  courant ») ; graphique des dividendes TotalEnergies vérifié sur l'image : années présentes sous les barres,
+  mais perdues par pdftotext → ajouté (DEU 2023 p396, 2024 p426, 2025 p426). Restent exclus : variation des capitaux
+  propres, coïncidences, sous-périmètres, Engie 2023 p222 (« Comptes bancaires », libellé non équivalent).
+  Leçon : juger un graphique sur le texte extrait est risqué (étiquettes d'axes perdues).
+- **Scores de référence de la baseline après les deux audits** (lot dev, 33 questions) : R@5 **0,379**,
+  R@20 **0,641**, MRR **0,330** (chiffre 0,294 / 0,529 / 0,222 ; comparaison 0,375 / 0,646 / 0,379 ;
+  qualitatif 0,562 / 0,875 / 0,510). Abstention : bonne décision 81 %, réponse sans les preuves 36 %.
+  Annotations figées à partir d'ici : toute nouvelle configuration se compare à ces chiffres.
+- Leçon : 4 annotations incomplètes faisaient perdre 9 points de R@5. Sur un petit jeu, la qualité des annotations
+  pèse autant que le système. Toute comparaison de configurations doit utiliser exactement les mêmes annotations
+  (relancer la baseline après chaque correction).
+
 ### Prochaine étape
 - Étape 4 : métriques de génération (abstention, exactitude numérique, précision des citations, fidélité),
   réponses du LLM enregistrées sur disque, évaluation complète répartie sur deux jours (quota Groq).
