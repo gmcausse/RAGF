@@ -157,18 +157,23 @@ def classer_reponse(question, passages, reponse, message_abstention):
 #   (?!\d)                      pas suivi d'un chiffre
 #   \s*(milliards?|Mds?|G|millions?|M)(?![a-zA-Z])   mot d'échelle éventuel, pas suivi d'une lettre
 #                               (« G$ » et « M€ » oui ; « GW » et « Mt » non : ce sont des unités, pas des échelles)
+#   puis devise éventuelle : « d'euros », « de dollars », « € », « $ », « EUR », « USD »
+#                               (ajouté le 13 déc. : « 27 263 millions d'euros » était compté juste pour des dollars, q011)
 MOTIF_NOMBRE = re.compile(
-    r"(?<![\d,])(?P<nombre>(?:\d{1,3}(?:[   ]\d{3})+|\d+)(?:,\d+)?)(?!\d)"
+    r"(?<![\d,])(?P<nombre>(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:,\d+)?)(?!\d)"
     r"(?:\s*(?P<echelle>milliards?|Mds?|G|millions?|M)(?![a-zA-Z]))?"
+    r"(?:\s*(?:d['’]|de\s+)?\s*(?P<devise>euros?|dollars?|€|\$|EUR|USD)(?![a-zA-Z]))?"
 )
+DEVISE = {"euro": "EUR", "euros": "EUR", "€": "EUR", "EUR": "EUR",
+          "dollar": "USD", "dollars": "USD", "$": "USD", "USD": "USD"}
 
 
 def extraire_nombres(texte):
     """Nombres présents dans un texte, avec leur mot d'échelle éventuel.
 
-    Renvoie une liste de couples (nombre, echelle) : nombre est un float, echelle une chaîne
-    (« milliards », « M »…) ou None.
-    Exemple : "**4,4 milliards d'euros** en 2024 [1]" -> [(4.4, "milliards"), (2024.0, None), (1.0, None)]
+    Renvoie une liste de triplets (nombre, echelle, devise) : nombre est un float, echelle une chaîne
+    (« milliards », « M »…) ou None, devise "EUR", "USD" ou None.
+    Exemple : "**4,4 milliards d'euros** en 2024 [1]" -> [(4.4, "milliards", "EUR"), (2024.0, None, None), (1.0, None, None)]
     """
     nombres = []
     for correspondance in MOTIF_NOMBRE.finditer(texte):
@@ -176,26 +181,33 @@ def extraire_nombres(texte):
         for espace in (" ", "\u00a0", "\u202f"):     # espace normale, insécable, fine insécable
             brut = brut.replace(espace, "")             # "27263,5"
         nombre = float(brut.replace(",", "."))         # 27263.5
-        nombres.append((nombre, correspondance.group("echelle")))
+        devise = DEVISE.get(correspondance.group("devise"))   # None si aucune devise écrite
+        nombres.append((nombre, correspondance.group("echelle"), devise))
     return nombres
 
 
 ECHELLES_MILLIARD = {"milliard", "milliards", "Md", "Mds", "G"}
 UNITES_EN_MILLIONS = {"MEUR", "MUSD"}
+DEVISE_ATTENDUE = {"MEUR": "EUR", "EUR": "EUR", "MUSD": "USD", "USD": "USD"}
 
 
 def valeur_retrouvee(nombres, valeur, unite, tolerance):
     """Indique si la valeur attendue figure parmi les nombres extraits d'une réponse.
 
-    nombres   : liste de couples (nombre, echelle) renvoyée par extraire_nombres().
+    nombres   : liste de triplets (nombre, echelle, devise) renvoyée par extraire_nombres().
     valeur    : valeur attendue, dans l'unité `unite` (ex. 195610 pour 195 610 M$).
     unite     : unité de la valeur attendue ("MUSD", "MEUR", "EUR", "GW", ...).
     tolerance : écart relatif accepté (0.005 = 0,5 %).
 
     Pour une valeur en millions, un nombre suivi de « milliards » (ou Md, G) est multiplié par 1 000 :
     « 195,6 milliards » est retrouvé pour 195 610 millions.
+    Une devise écrite et contraire à celle attendue (« euros » pour des MUSD) est refusée ;
+    sans devise écrite, on ne peut pas trancher : le nombre est accepté.
     """
-    for nombre, echelle in nombres:
+    attendue = DEVISE_ATTENDUE.get(unite)
+    for nombre, echelle, devise in nombres:
+        if attendue and devise and devise != attendue:
+            continue                                     # mauvaise devise : ce nombre ne compte pas
         if unite in UNITES_EN_MILLIONS and echelle in ECHELLES_MILLIARD:
             nombre = nombre * 1000                       # milliards -> millions
         if abs(nombre - valeur) <= tolerance * abs(valeur):

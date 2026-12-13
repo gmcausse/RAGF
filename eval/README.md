@@ -8,6 +8,8 @@ Questions annotées pour mesurer la baseline puis chaque amélioration (tableau 
 |---|---|
 | `questions.jsonl` | Une question annotée par ligne |
 | `ablation.csv` | Un score par configuration testée |
+| `reponses/`, `resultats/`, `jugements/` | Réponses du LLM, résultats de recherche et verdicts du juge, par configuration |
+| `validation_juge.md` | Validation du LLM-juge de fidélité : 10 cas, accord 8/10 avec l'humain |
 
 ## Format d'une question
 

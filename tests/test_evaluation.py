@@ -127,22 +127,22 @@ def test_classer_comparaison_une_seule_preuve():
 
 def test_extraire_milliers_et_decimales():
     # espace fine insécable ( ) entre les milliers, virgule décimale
-    assert extraire_nombres("27 263 et 57,2") == [(27263.0, None), (57.2, None)]
+    assert extraire_nombres("27 263 et 57,2") == [(27263.0, None, None), (57.2, None, None)]
 
 
 def test_extraire_echelle_et_gras():
-    assert extraire_nombres("**4,4 milliards d’euros** en 2024 [1]") == [(4.4, "milliards"), (2024.0, None), (1.0, None)]
+    assert extraire_nombres("**4,4 milliards d’euros** en 2024 [1]") == [(4.4, "milliards", "EUR"), (2024.0, None, None), (1.0, None, None)]
 
 
 def test_extraire_unite_n_est_pas_une_echelle():
     # « G$ » = milliards de dollars ; « GW » = gigawatts, une unité : pas d'échelle
-    assert extraire_nombres("15,8 G$") == [(15.8, "G")]
-    assert extraire_nombres("57,2 GW") == [(57.2, None)]
+    assert extraire_nombres("15,8 G$") == [(15.8, "G", "USD")]
+    assert extraire_nombres("57,2 GW") == [(57.2, None, None)]
 
 
 def test_extraire_virgule_suivie_d_une_espace():
     # « scopes 1, 2 et 3 » : trois nombres, pas un décimal
-    assert extraire_nombres("scopes 1, 2 et 3") == [(1.0, None), (2.0, None), (3.0, None)]
+    assert extraire_nombres("scopes 1, 2 et 3") == [(1.0, None, None), (2.0, None, None), (3.0, None, None)]
 
 
 def test_valeur_retrouvee_en_millions():
@@ -210,3 +210,15 @@ def test_precision_une_sur_deux():
 def test_precision_citation_inventee():
     # [7] n'existe pas (2 passages) : compte comme non pertinente, au lieu de disparaître du calcul
     assert precision_citations(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], [2, 7]) == 0.5
+
+
+def test_valeur_mauvaise_devise_refusee():
+    # q011 : TotalEnergies publie en dollars ; « 27 263 millions d'euros » ne doit pas compter
+    assert not valeur_retrouvee(extraire_nombres("27 263 millions d’euros"), 27263, "MUSD", 0.005)
+    assert valeur_retrouvee(extraire_nombres("27 263 millions de dollars"), 27263, "MUSD", 0.005)
+    assert valeur_retrouvee(extraire_nombres("27 263 M$"), 27263, "MUSD", 0.005)
+
+
+def test_valeur_sans_devise_acceptee():
+    # aucune devise écrite : on ne peut pas trancher, le nombre est accepté
+    assert valeur_retrouvee(extraire_nombres("La trésorerie s'élève à 27 263 millions."), 27263, "MUSD", 0.005)

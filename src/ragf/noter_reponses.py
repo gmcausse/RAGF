@@ -5,7 +5,8 @@ Usage, depuis la racine du dépôt (venv activé) :
 
 Entrées : eval/questions.jsonl et eval/reponses/<configuration>_<lot>.jsonl (ragf.generer_reponses).
 Abstention (six catégories, voir evaluation.classer_reponse), exactitude numérique (valeurs non dérivées),
-précision des citations, latence. Les scores du lot dev sont écrits dans eval/ablation.csv. À venir : fidélité.
+précision des citations, fidélité (si eval/jugements/<configuration>_<lot>.jsonl existe, voir ragf.juge), latence.
+Les scores du lot dev sont écrits dans eval/ablation.csv.
 """
 import argparse
 from collections import Counter
@@ -14,6 +15,7 @@ from pathlib import Path
 from ragf.evaluation import classer_reponse, exactitude, moyenne, precision_citations
 from ragf.generation import MESSAGE_ABSTENTION, numeros_cites
 from ragf.jsonl import lire_jsonl
+from ragf.juge import SCORE_VERDICT, lire_verdict
 from ragf.run_eval import maj_ablation
 
 ORDRE = ["piege_abstention", "piege_reponse",
@@ -93,6 +95,26 @@ def main():
     print(f"  réponses sans aucune citation : {len(sans_citation)} {' '.join(sans_citation)}")
     print(f"  citations vers un passage inexistant : {inventees}")
 
+    # --- Fidélité (LLM-juge, voir ragf.juge) ---
+    fidelite = None
+    chemin_jugements = Path("eval/jugements") / f"{args.configuration}_{args.lot}.jsonl"
+    if chemin_jugements.exists():
+        verdicts = {j["id"]: lire_verdict(j["justification"]) for j in lire_jsonl(chemin_jugements)}
+        scores = {i: SCORE_VERDICT[v] for i, v in verdicts.items() if v is not None}
+        fidelite = moyenne(list(scores.values()))
+        compte_v = Counter(verdicts.values())
+        print(f"\nFidélité (juge, {len(verdicts)} réponses jugées) : {fidelite:.3f}   "
+              f"fidele {compte_v['fidele']}, partiel {compte_v['partiel']}, infidele {compte_v['infidele']}, "
+              f"illisible {compte_v[None]}")
+        for cat in ("reponse_avec_preuves", "reponse_sans_preuves"):
+            ids = sorted(i for i in scores if categories.get(i) == cat)
+            if ids:
+                print(f"  {cat:<22} ({len(ids):>2}) : {moyenne([scores[i] for i in ids]):.3f}   "
+                      + " ".join(f"{i}={verdicts[i]}" for i in ids if verdicts[i] != "fidele"))
+        print("  (juge validé : accord 8/10 avec l'humain, erreurs toutes dans le sens indulgent -> score = plafond)")
+    else:
+        print(f"\nFidélité : pas de jugements ({chemin_jugements} absent, lancer python -m ragf.juge)")
+
     latence = moyenne([r["latence_s"] for r in reponses])
     print(f"\nLatence moyenne (recherche + génération) : {latence:.1f} s")
 
@@ -100,6 +122,7 @@ def main():
         maj_ablation(Path("eval/ablation.csv"), args.configuration,
                      {"exactitude_num": round(bout_en_bout, 3),
                       "precision_citations": round(precision_moyenne, 3),
+                      **({"fidelite": round(fidelite, 3)} if fidelite is not None else {}),
                       "abstention_correcte": round(bonnes / len(reponses), 3),
                       "latence_s": round(latence, 1)})
         print(f"eval/ablation.csv : ligne « {args.configuration} » mise à jour")
