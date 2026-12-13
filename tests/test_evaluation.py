@@ -1,4 +1,4 @@
-from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne, est_abstention, classer_reponse, extraire_nombres, valeur_retrouvee, exactitude
+from ragf.evaluation import chunk_couvre_preuve, recall, rang_reciproque, moyenne, est_abstention, classer_reponse, extraire_nombres, valeur_retrouvee, exactitude, precision_citations
 
 # Une preuve avec une seule source : Engie, DEU 2025, page 357 (position dans le PDF).
 PREUVE = {"element": "total actif au 31/12/2025",
@@ -191,3 +191,22 @@ def test_exactitude_abstention_vaut_zero():
 
 def test_exactitude_sans_valeur_a_verifier():
     assert exactitude({"type": "piege", "valeurs": []}, MESSAGE) is None
+
+
+def test_precision_sans_objet():
+    assert precision_citations(QUESTION_PIEGE, [LEURRE], [1]) is None      # piège : pas de preuve
+    assert precision_citations(QUESTION_SIMPLE, [BON_ENGIE], []) is None   # aucune citation
+
+
+def test_precision_toutes_pertinentes():
+    assert precision_citations(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], [2]) == 1.0
+
+
+def test_precision_une_sur_deux():
+    # [1] = LEURRE (non pertinent), [2] = BON_ENGIE (pertinent)
+    assert precision_citations(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], [2, 1]) == 0.5
+
+
+def test_precision_citation_inventee():
+    # [7] n'existe pas (2 passages) : compte comme non pertinente, au lieu de disparaître du calcul
+    assert precision_citations(QUESTION_SIMPLE, [LEURRE, BON_ENGIE], [2, 7]) == 0.5

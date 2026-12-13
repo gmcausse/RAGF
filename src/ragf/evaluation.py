@@ -222,3 +222,25 @@ def exactitude(question, reponse):
         if valeur_retrouvee(nombres, v["valeur"], v["unite"], v["tolerance"]):
             trouvees += 1
     return trouvees / len(attendues)
+
+
+def precision_citations(question, passages, numeros):
+    """Part des passages cités qui couvrent au moins une preuve de la question.
+
+    question : la ligne de questions.jsonl ("preuves", ...).
+    passages : les passages envoyés au LLM, dans l'ordre (le passage [1] est passages[0]).
+    numeros  : les numéros cités dans la réponse (renvoyés par generation.numeros_cites).
+
+    Un numéro hors limites (ex. [7] avec 5 passages) est une citation inventée : il compte comme non pertinent.
+    Renvoie None si la question n'a aucune preuve (piège) ou si la réponse ne cite rien.
+    """
+    if not question["preuves"] or not numeros:
+        return None
+    pertinents = 0
+    for n in numeros:
+        if not 1 <= n <= len(passages):
+            continue                                     # citation inventée : comptée comme non pertinente
+        passage = passages[n - 1]                        # [1] = passages[0]
+        if any(chunk_couvre_preuve(passage, preuve) for preuve in question["preuves"]):
+            pertinents += 1
+    return pertinents / len(numeros)                     # dénominateur : TOUS les numéros cités, invalides compris

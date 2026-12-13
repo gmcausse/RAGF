@@ -36,6 +36,9 @@ def test_construire_messages():
     ("Voir [10] et [3].", [10, 3]),                                # nombres à plusieurs chiffres
     ("Format non reconnu [1, 2] ni [a].", []),                     # seul [n] compte
     ("Répété [3] [3] [3].", [3]),                                  # doublons supprimés
+    ("Ventes **37 770 M€**【3】.", [3]),                            # crochets pleine largeur (q003)
+    ("Politique de dividende【2†L1-L5】【5】.", [2, 5]),              # format « †Lx-Ly » (q008)
+    ("Mélange [1] et 【4】 puis [1].", [1, 4]),                     # les deux formats dans une réponse
 ])
 def test_numeros_cites(reponse, attendu):
     assert numeros_cites(reponse) == attendu

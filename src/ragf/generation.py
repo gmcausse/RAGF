@@ -89,10 +89,13 @@ def numeros_cites(reponse: str) -> list[int]:
     """Numéros des passages cités dans la réponse, sans doublons, dans l'ordre d'apparition.
 
     Exemple : "La dette baisse [2]. Les ventes montent [1][2]." -> [2, 1]
-    Seules les citations au format du prompt sont reconnues : [n]. "[1, 2]" n'est pas compté.
+    Formats reconnus : [n] (celui du prompt), et 【n】 ou 【n†L1-L4】 (crochets pleine largeur, que
+    gpt-oss utilise souvent malgré la consigne : 17 citations sur 38 dans les réponses de la baseline).
+    "[1, 2]" n'est pas compté.
     Sert à afficher les sources citées (ragf.ask) et à mesurer la précision des citations (semaine 4).
     """
-    trouves = re.findall(r"\[(\d+)\]", reponse)
+    # crochet ouvrant droit ou pleine largeur, numéro capturé, « †… » facultatif (non capturé), crochet fermant
+    trouves = re.findall(r"[\[【](\d+)(?:†[^\]】]*)?[\]】]", reponse)
     numeros = [int(t) for t in trouves]
     return list(dict.fromkeys(numeros))
 

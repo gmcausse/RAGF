@@ -5,14 +5,14 @@ Usage, depuis la racine du dépôt (venv activé) :
 
 Entrées : eval/questions.jsonl et eval/reponses/<configuration>_<lot>.jsonl (ragf.generer_reponses).
 Abstention (six catégories, voir evaluation.classer_reponse), exactitude numérique (valeurs non dérivées),
-latence. Les scores du lot dev sont écrits dans eval/ablation.csv. À venir : précision des citations, fidélité.
+précision des citations, latence. Les scores du lot dev sont écrits dans eval/ablation.csv. À venir : fidélité.
 """
 import argparse
 from collections import Counter
 from pathlib import Path
 
-from ragf.evaluation import classer_reponse, exactitude, moyenne
-from ragf.generation import MESSAGE_ABSTENTION
+from ragf.evaluation import classer_reponse, exactitude, moyenne, precision_citations
+from ragf.generation import MESSAGE_ABSTENTION, numeros_cites
 from ragf.jsonl import lire_jsonl
 from ragf.run_eval import maj_ablation
 
@@ -70,12 +70,36 @@ def main():
             print(f"  {cat:<22} ({len(ids):>2}) : {moyenne([exact[i] for i in ids]):.3f}   "
                   + " ".join(f"{i}={exact[i]:.1f}" for i in sorted(ids)))
 
+    # --- Précision des citations (réponses données à une question qui a des preuves) ---
+    print("\nPrécision des citations (passages cités qui couvrent une preuve)")
+    precisions, sans_citation, inventees = {}, [], 0
+    for r in reponses:
+        q = questions[r["id"]]
+        if categories[r["id"]] in ("abstention_justifiee", "faux_refus") or not q["preuves"]:
+            continue                                     # abstention ou piège : rien à mesurer
+        numeros = numeros_cites(r["reponse"])
+        inventees += sum(1 for n in numeros if not 1 <= n <= len(r["passages"]))
+        if not numeros:
+            sans_citation.append(r["id"])
+            continue
+        precisions[r["id"]] = precision_citations(q, r["passages"], numeros)
+    precision_moyenne = moyenne(list(precisions.values()))
+    print(f"  moyenne sur {len(precisions)} réponses citées          : {precision_moyenne:.3f}")
+    for cat in ("reponse_avec_preuves", "reponse_sans_preuves"):
+        ids = sorted(i for i in precisions if categories[i] == cat)
+        if ids:
+            print(f"  {cat:<22} ({len(ids):>2}) : {moyenne([precisions[i] for i in ids]):.3f}   "
+                  + " ".join(f"{i}={precisions[i]:.2f}" for i in ids))
+    print(f"  réponses sans aucune citation : {len(sans_citation)} {' '.join(sans_citation)}")
+    print(f"  citations vers un passage inexistant : {inventees}")
+
     latence = moyenne([r["latence_s"] for r in reponses])
     print(f"\nLatence moyenne (recherche + génération) : {latence:.1f} s")
 
     if args.lot == "dev":
         maj_ablation(Path("eval/ablation.csv"), args.configuration,
                      {"exactitude_num": round(bout_en_bout, 3),
+                      "precision_citations": round(precision_moyenne, 3),
                       "abstention_correcte": round(bonnes / len(reponses), 3),
                       "latence_s": round(latence, 1)})
         print(f"eval/ablation.csv : ligne « {args.configuration} » mise à jour")
