@@ -504,7 +504,7 @@ appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une
 - Semaine 4 : jeu d'évaluation v1 (questions des 4 types, réponses attendues, métriques), puis premier score de la
   baseline dans `eval/ablation.csv`. Décider comment tenir dans les quotas Groq.
 
-## Semaine 4 du planning : jeu d'évaluation v1 (26 nov. → 1er déc. 2026)
+## Semaine 4 du planning : jeu d'évaluation v1 (26 nov. → 13 déc. 2026)
 
 ### Étape 0 : concepts (26 nov.)
 - Deux familles de métriques. **Recherche** (sans LLM, gratuites) : Recall@k, MRR. **Génération** (avec LLM) :
@@ -610,11 +610,78 @@ appel dans une variable, pluriel / singulier (`chunks` / `chunk`), relire qu'une
   pèse autant que le système. Toute comparaison de configurations doit utiliser exactement les mêmes annotations
   (relancer la baseline après chaque correction).
 
+### Étape 4 : métriques de génération (2 → 13 déc.)
+- **Génération reprenable** (`python -m ragf.generer_reponses`) : réponses du LLM écrites ligne par ligne dans
+  `eval/reponses/baseline_dev.jsonl` avec les passages envoyés ; le fichier sert de mémoire (`ids_deja_faits`),
+  un arrêt (quota, Ctrl+C) ne perd que la question en cours ; pause de 50 s pour rester sous 8 000 tokens/min.
+  42 réponses en ~35 min, sans erreur de quota (les abstentions coûtent peu de tokens).
+- **Abstention** (`est_abstention`, `classer_reponse`) : comparaison au message après normalisation (guillemets,
+  gras, point final), jamais par simple inclusion (« je ne trouve pas… Toutefois [2] indique… » n'est pas une
+  abstention). Six catégories en croisant type de question × preuves dans les passages × abstention.
+  Une réponse qui **corrige une prémisse fausse** compte comme une réussite.
+- **Exactitude numérique** (`extraire_nombres`, `valeur_retrouvee`, `exactitude`) : expression régulière pour les
+  nombres français (espace fine insécable `\u202f`, virgule décimale, gras), échelle (« milliards », « G$ » ×1 000
+  si l'attendu est en millions ; « GW » est une unité, pas une échelle), tolérance relative 0,5 %, valeurs
+  dérivées (écarts, %) exclues : elles testent l'arithmétique du LLM. **Devise ajoutée le 13 déc.** : q011
+  (« 27 263 millions d'euros » pour des dollars) était comptée juste → exactitude 0,24 → 0,20.
+- **Précision des citations** : `numeros_cites` reconnaît aussi `【n】` et `【n†L1-L4】` (17 citations sur 38 en
+  crochets pleine largeur : sans correction, la moitié des citations auraient été invisibles) ; une citation
+  hors limites compte comme non pertinente (dénominateur = tous les numéros cités).
+- **Fidélité (LLM-juge, `python -m ragf.juge`)** : le juge ne voit que les passages cités (on mesure
+  l'attribution) ; prompt strict (même périmètre, même nature, même période ; identifier DE QUOI PARLE le passage
+  avant de juger un chiffre) ; raisonnement puis ligne `VERDICT:` ; `lire_verdict` tolérant au format.
+  - Calibration sur 4 cas (q003, q007, q019, q028) : `gpt-oss-20b` (prévu, quota séparé) valide des chiffres de
+    la branche Mode et Maroquinerie attribués à LVMH → écarté ; `gpt-oss-120b` : 4/4 une fois corrigé un bug de
+    lecture du verdict (`**Verdict** : INFIDELE`). Mon attendu pour q019 était faux : la réponse dit « prévu »,
+    elle est **fidèle aux passages mais fausse** (l'exactitude l'a déjà comptée).
+  - Validation sur 10 autres cas tirés au hasard (`eval/validation_juge.md`) : **accord 8/10** ; les deux
+    désaccords (q011 unité, q021 indicateur assimilé à un autre) vont dans le sens indulgent → le score est un
+    **plafond**. Juge = même modèle que le générateur : indulgence attendue (sur q011, il a inventé « euros »).
+  - Même à température 0, un verdict peut changer d'un appel à l'autre (q007 : fidele puis partiel).
+- Pour la semaine 5 : le titre de section n'est pas dans le chunk (le tableau des ventes de Mode et Maroquinerie
+  ne dit pas « Mode et Maroquinerie ») → **contextual chunk headers** à tester ; question difficile à ajouter dans
+  une v2 du jeu : frontière euros / dollars (idée du 13 déc.).
+
+## Bilan de la semaine 4 du planning : jeu d'évaluation v1 (26 nov. → 13 déc. 2026)
+
+**Livrables** : `eval/questions.jsonl` (60 questions annotées, 18 en test), `eval/README.md`, `run_eval`,
+`generer_reponses`, `noter_reponses`, `juge`, `eval/validation_juge.md`, ligne `baseline` complète. **132 tests**.
+
+**Baseline mesurée** (lot dev, 42 questions dont 33 avec preuves) :
+
+| R@5 | R@20 | MRR | Exactitude | Fidélité | Précision citations | Bonne décision d'abstention | Latence |
+|---|---|---|---|---|---|---|---|
+| 0,379 | 0,641 | 0,330 | 0,20 | 0,87 (plafond) | 0,48 | 0,81 | 1,6 s |
+
+**Diagnostic** :
+- La recherche ne se trompe jamais d'entreprise, trouve le bon DEU 3 fois sur 4, mais rarement la bonne page.
+  R@20 ≫ R@5 : un tiers des preuves sont trouvées mais mal classées → reranker ; termes exacts des tableaux → BM25.
+- Le LLM est fidèle (0,87) mais inexact (0,20) : il n'invente presque rien, il répond à partir de mauvais
+  passages ou prend une **grandeur voisine** (branche / groupe, ajusté / publié, prévu / réalisé, comptes
+  sociaux / consolidés). Quand les preuves sont là : 5 réponses justes sur 7, citations justes à 79 %.
+  Pièges : 9/9. Faux refus : 0. → **le goulot d'étranglement est la recherche**.
+
+**Leçons** :
+- La qualité de la mesure pèse autant que le système : deux audits d'annotations = +12 points de R@5 sans
+  toucher au code ; la devise ajoutée = −4 points d'exactitude. On répare la règle de mesure, dans les deux sens.
+- Ne jamais faire confiance au format de sortie d'un LLM : crochets `【n】`, gras, `**Verdict** :`.
+- Un LLM-juge se valide avant usage (calibration puis validation sur d'autres cas) ; un juge non validé
+  aurait compté le pire cas de la baseline (q003) comme une réussite.
+- Une métrique fausse ne plante pas, elle donne un chiffre plausible : tests indispensables (bugs `pass`,
+  `continue`/`break`, `len(preuve)`, `somme == 0`).
+
+**Limites** : 33 questions avec preuves (1 question ≈ 3 points) ; juge indulgent ; exactitude qui accepte un
+nombre sans devise écrite ; pages des qualitatives probablement encore incomplètes.
+
+**Bilan personnel** : écrit moi-même les métriques de recherche (`chunk_couvre_preuve`, `recall`,
+`rang_reciproque`, `moyenne`), `ids_deja_faits`, `est_abstention`, `classer_reponse`, la relecture des
+questions pilotes et qualitatives, et la validation des cas litigieux du juge. Écrits par l'assistant puis
+expliqués : le jeu de questions et ses audits, `evaluer_question`, l'exactitude numérique, la précision des
+citations, le juge et la plomberie des scripts. Fin de semaine : choix assumé d'utiliser davantage l'IA pour
+avancer, en gardant la maîtrise des concepts (compte rendu des choix techniques).
+
 ### Prochaine étape
-- Étape 4 : métriques de génération (abstention, exactitude numérique, précision des citations, fidélité),
-  réponses du LLM enregistrées sur disque, évaluation complète répartie sur deux jours (quota Groq).
-- Étape 5 : bilan de la semaine 4 et ligne `baseline` complète dans `ablation.csv`.
-- ⚠️ **À ne pas oublier (précision des citations)** : le LLM cite parfois avec des crochets pleine largeur
-  `【3】` au lieu de `[3]` (réponse à q003, 2 déc.). `numeros_cites` ne reconnaît que `[n]` → l'adapter
-  (et ses tests) avant de calculer la précision des citations, sinon citations comptées comme absentes.
-- À prévoir aussi pour l'exactitude numérique : chiffres en gras (`**37 770 millions d'euros**`).
+- Semaine 5 : retrieval avancé, une amélioration à la fois, mesurée avec `run_eval` (gratuit) puis, pour les
+  configurations retenues, `generer_reponses` + `noter_reponses` + `juge` (quota Groq) :
+  filtres par année / entreprise, recherche hybride BM25 + vecteurs (RRF), reranker, chunking structuré et
+  contextual chunk headers. Comparer toujours aux scores de référence de la baseline ci-dessus.
