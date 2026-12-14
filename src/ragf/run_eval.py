@@ -1,8 +1,8 @@
 """Évaluation de la recherche sur le jeu de questions : Recall@5, Recall@20 et MRR (top 20).
 
 Usage, depuis la racine du dépôt (venv activé) :
-    python -m ragf.run_eval                                   (lot dev, configuration « baseline »)
-    python -m ragf.run_eval --configuration chunks_500 --collection naif_500_50__bge-m3
+    python -m ragf.run_eval                              (lot dev, configuration « baseline »)
+    python -m ragf.run_eval --configuration filtres      (réglages lus dans configurations.toml)
 
 N'appelle pas le LLM : aucun quota Groq consommé.
 Sorties :
@@ -17,6 +17,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+from ragf.configuration import charger_configuration
 from ragf.evaluation import moyenne, rang_reciproque, recall
 from ragf.jsonl import ecrire_jsonl, lire_jsonl
 from ragf.recherche import rechercher
@@ -24,18 +25,19 @@ from ragf.recherche import rechercher
 K_MAX = 20  # on cherche 20 chunks une seule fois ; les 5 premiers sont ceux que verrait le LLM
 
 
-def evaluer_question(question, modele, client, collection):
+def evaluer_question(question, modele, client, config):
     """Métriques de recherche pour une question du jeu d'évaluation.
 
     question : une ligne de questions.jsonl (dict avec "id", "type", "question", "preuves", ...).
+    config   : la ConfigRecherche évaluée.
     Renvoie un dict :
         {"id": ..., "type": ...,
          "recall_5": ..., "recall_20": ..., "rr": ...,       (None pour une question piège)
          "top": [identifiants des K_MAX chunks trouvés, dans l'ordre]}
     """
-    # Une seule recherche à K_MAX : les chunks sont triés par score, donc les 5 premiers
-    # sont exactement ceux qu'aurait renvoyés une recherche à k = 5.
-    chunks = rechercher(question["question"], modele, client, collection, k=K_MAX)
+    # Une seule recherche à K_MAX : les chunks sont triés, donc les 5 premiers sont exactement
+    # ceux qu'aurait renvoyés une recherche à k = 5.
+    chunks = rechercher(question["question"], modele, client, config, limite=K_MAX)
     preuves = question["preuves"]
     return {
         "id": question["id"],
@@ -97,14 +99,15 @@ def maj_ablation(chemin, configuration, valeurs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--configuration", default="baseline", help="nom de la ligne dans ablation.csv")
+    parser.add_argument("--configuration", default="baseline",
+                        help="section de configurations.toml ; aussi le nom de la ligne dans ablation.csv")
     parser.add_argument("--lot", choices=["dev", "test"], default="dev")
     parser.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
-    parser.add_argument("--collection", default="naif_350_35__bge-m3")
     parser.add_argument("--qdrant", type=Path, default=Path("data/processed/qdrant"))
-    parser.add_argument("--modele-embedding", default="BAAI/bge-m3")
     parser.add_argument("--device", default="mps", help="mps (GPU du Mac) ou cpu")
     args = parser.parse_args()
+
+    config = charger_configuration(args.configuration)  # avant tout chargement lourd : échouer vite
 
     questions = [q for q in lire_jsonl(args.questions) if q["lot"] == args.lot]
     if any(q["a_verifier"] for q in questions):
@@ -115,13 +118,14 @@ def main():
     from qdrant_client import QdrantClient
     from sentence_transformers import SentenceTransformer
 
-    print(f"{len(questions)} questions (lot {args.lot}), collection {args.collection}")
+    print(f"{len(questions)} questions (lot {args.lot}), configuration « {config.nom} » : "
+          f"{config.description()}, collection {config.collection}")
     print("Chargement du modèle d'embedding et de l'index…")
-    modele = SentenceTransformer(args.modele_embedding, device=args.device)
+    modele = SentenceTransformer(config.modele_embedding, device=args.device)
     client = QdrantClient(path=str(args.qdrant))
     t0 = time.time()
     try:
-        resultats = [evaluer_question(q, modele, client, args.collection) for q in questions]
+        resultats = [evaluer_question(q, modele, client, config) for q in questions]
     finally:
         client.close()
     print(f"Recherche : {time.time() - t0:.1f} s")
@@ -135,7 +139,8 @@ def main():
     if args.lot == "dev":
         tous = resume["tous"]
         maj_ablation(Path("eval/ablation.csv"), args.configuration,
-                     {"recall_at_5": round(tous["recall_5"], 3),
+                     {"recherche": config.description(), "k": config.k,
+                      "recall_at_5": round(tous["recall_5"], 3),
                       "recall_at_20": round(tous["recall_20"], 3),
                       "mrr": round(tous["mrr"], 3)})
         print(f"eval/ablation.csv : ligne « {args.configuration} » mise à jour")

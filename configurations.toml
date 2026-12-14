@@ -1,0 +1,14 @@
+# Configurations de recherche nommées (voir src/ragf/configuration.py).
+#
+# Le nom de section sert partout : ligne de eval/ablation.csv, fichiers
+# eval/resultats|reponses|jugements/<nom>_<lot>.jsonl, option --configuration des commandes.
+# Obligatoires : collection, modele_embedding, k. Optionnels (désactivés par défaut) :
+# filtres_metadonnees, hybride, reranker.
+#
+# Règle : une configuration déjà mesurée ne se modifie plus. Pour essayer autre chose,
+# ajouter une nouvelle section.
+
+[baseline]
+collection = "naif_350_35__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5

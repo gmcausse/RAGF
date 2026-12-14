@@ -91,7 +91,7 @@ Depuis la racine du dépôt, venv activé, dans l'ordre :
 | 4. Indexation | `python -m ragf.index` | ~10 s | collection Qdrant locale |
 | 5. Question | `python -m ragf.ask "…"` | ~15 s (dont 10 s de chargement du modèle) | réponse + sources |
 
-Options utiles : `python -m ragf.ask "…" -k 3` (nombre de passages), `--tous` (afficher aussi les passages non cités).
+Options utiles : `--configuration nom` (réglages de recherche, dont k, lus dans `configurations.toml`), `--tous` (afficher aussi les passages non cités).
 Chaque commande accepte `--help`.
 
 ## Évaluation
