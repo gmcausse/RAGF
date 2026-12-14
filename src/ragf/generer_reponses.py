@@ -21,7 +21,7 @@ from pathlib import Path
 from ragf.configuration import charger_configuration
 from ragf.generation import MODELE_PAR_DEFAUT, creer_client, generer
 from ragf.jsonl import lire_jsonl
-from ragf.recherche import rechercher
+from ragf.recherche import preparer_index_bm25, rechercher
 
 CHAMPS_PASSAGE = ["id", "entreprise", "annee_rapport", "page_debut", "page_fin", "score", "texte"]
 
@@ -88,9 +88,10 @@ def main():
     client_llm = creer_client()
     client_qdrant = QdrantClient(path=str(args.qdrant))
     try:
+        index_bm25 = preparer_index_bm25(client_qdrant, config)
         for i, q in enumerate(a_faire, start=1):
             debut = time.time()
-            passages = rechercher(q["question"], modele, client_qdrant, config)
+            passages = rechercher(q["question"], modele, client_qdrant, config, index_bm25=index_bm25)
             try:
                 reponse = generer(q["question"], passages, client_llm, args.modele_llm)
             except RateLimitError:

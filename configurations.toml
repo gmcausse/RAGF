@@ -19,3 +19,12 @@ collection = "naif_350_35__bge-m3"
 modele_embedding = "BAAI/bge-m3"
 k = 5
 filtres_metadonnees = true
+
+[filtres_hybride]
+# Étape 2 : filtres + BM25 (ragf.bm25), fusion RRF avec la recherche vectorielle (ragf.fusion).
+# À comparer à [filtres] : un seul changement.
+collection = "naif_350_35__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true
+hybride = true

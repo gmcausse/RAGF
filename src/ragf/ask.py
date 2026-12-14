@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ragf.configuration import charger_configuration
 from ragf.generation import MESSAGE_ABSTENTION, MODELE_PAR_DEFAUT, creer_client, generer, numeros_cites
-from ragf.recherche import rechercher
+from ragf.recherche import preparer_index_bm25, rechercher
 
 
 def decrire_source(n: int, passage: dict) -> str:
@@ -62,8 +62,9 @@ def main():
     client_llm = creer_client()
     client_qdrant = QdrantClient(path=str(args.qdrant))
     try:
+        index_bm25 = preparer_index_bm25(client_qdrant, config)
         t1 = time.time()
-        passages = rechercher(args.question, modele_emb, client_qdrant, config)
+        passages = rechercher(args.question, modele_emb, client_qdrant, config, index_bm25=index_bm25)
         t2 = time.time()
         reponse = generer(args.question, passages, client_llm, args.modele_llm)
         t3 = time.time()

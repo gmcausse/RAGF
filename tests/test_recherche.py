@@ -4,6 +4,7 @@ from qdrant_client import QdrantClient
 
 from ragf.configuration import ConfigRecherche
 from ragf.index import construire_points, creer_collection
+from ragf.bm25 import IndexBM25
 from ragf.recherche import filtre_qdrant, recherche_vectorielle, rechercher
 
 
@@ -42,10 +43,9 @@ def test_rechercher_renvoie_k_chunks_par_defaut_et_limite_si_demandee():
     assert len(rechercher("dette ?", FauxModele(), client, config(), limite=3)) == 3
 
 
-@pytest.mark.parametrize("option", [{"hybride": True}, {"reranker": "r"}])
-def test_une_option_pas_encore_codee_echoue_au_lieu_d_etre_ignoree(option):
+def test_une_option_pas_encore_codee_echoue_au_lieu_d_etre_ignoree():
     with pytest.raises(NotImplementedError):
-        rechercher("dette ?", FauxModele(), client_de_test(), config(**option))
+        rechercher("dette ?", FauxModele(), client_de_test(), config(reranker="r"))
 
 
 def test_filtre_qdrant_none_quand_rien_a_filtrer():
@@ -81,3 +81,30 @@ def test_rechercher_avec_filtres_ne_renvoie_que_les_chunks_conformes(monkeypatch
 def test_rechercher_sans_filtres_ignore_les_metadonnees():
     resultats = rechercher("dette ?", FauxModele(), client_multi(), config(), limite=10)
     assert len(resultats) == 4
+
+
+def test_hybride_sans_index_bm25_est_refuse():
+    with pytest.raises(ValueError, match="index_bm25"):
+        rechercher("dette ?", FauxModele(), client_de_test(), config(hybride=True))
+
+
+def test_hybride_fusionne_vectoriel_et_bm25(monkeypatch):
+    # Fusion remplacée par un bouchon (BM25 d'abord, puis le reste) : on teste la plomberie, pas RRF.
+    def fausse_fusion(classements):
+        vus = []
+        for i in classements[1] + classements[0]:
+            if i not in vus:
+                vus.append(i)
+        return [(i, 1.0 / n) for n, i in enumerate(vus, start=1)]
+    monkeypatch.setattr("ragf.recherche.fusion_rrf", fausse_fusion)
+
+    client = client_de_test()                        # a « dette nette », b « risques », c « dette brute »
+    index = IndexBM25.depuis_qdrant(client, "test")
+    # Le faux modèle place b (« risques ») dernier ; BM25 le place premier grâce au mot exact.
+    resultats = rechercher("risques de la dette", FauxModele(), client, config(hybride=True),
+                           limite=3, index_bm25=index)
+
+    assert [r["id"] for r in resultats] == ["b", "a", "c"]
+    assert resultats[0]["texte"] == "risques"                    # payload complet
+    assert resultats[0]["score"] == 1.0                          # score de la fusion
+    assert (resultats[0]["rang_vectoriel"], resultats[0]["rang_bm25"]) == (3, 1)
