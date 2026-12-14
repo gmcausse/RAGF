@@ -12,3 +12,10 @@
 collection = "naif_350_35__bge-m3"
 modele_embedding = "BAAI/bge-m3"
 k = 5
+
+[filtres]
+# Étape 1 : entreprise et années de rapport tirées de la question (ragf.filtres), pré-filtre Qdrant.
+collection = "naif_350_35__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true

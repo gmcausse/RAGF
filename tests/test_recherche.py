@@ -4,7 +4,7 @@ from qdrant_client import QdrantClient
 
 from ragf.configuration import ConfigRecherche
 from ragf.index import construire_points, creer_collection
-from ragf.recherche import recherche_vectorielle, rechercher
+from ragf.recherche import filtre_qdrant, recherche_vectorielle, rechercher
 
 
 class FauxModele:
@@ -42,7 +42,42 @@ def test_rechercher_renvoie_k_chunks_par_defaut_et_limite_si_demandee():
     assert len(rechercher("dette ?", FauxModele(), client, config(), limite=3)) == 3
 
 
-@pytest.mark.parametrize("option", [{"filtres_metadonnees": True}, {"hybride": True}, {"reranker": "r"}])
+@pytest.mark.parametrize("option", [{"hybride": True}, {"reranker": "r"}])
 def test_une_option_pas_encore_codee_echoue_au_lieu_d_etre_ignoree(option):
     with pytest.raises(NotImplementedError):
         rechercher("dette ?", FauxModele(), client_de_test(), config(**option))
+
+
+def test_filtre_qdrant_none_quand_rien_a_filtrer():
+    assert filtre_qdrant({"entreprises": set(), "annees_rapport": set()}) is None
+
+
+def test_filtre_qdrant_une_condition_par_champ_non_vide():
+    filtre = filtre_qdrant({"entreprises": {"lvmh", "engie"}, "annees_rapport": set()})
+    assert len(filtre.must) == 1
+    assert filtre.must[0].key == "entreprise"
+    assert filtre.must[0].match.any == ["engie", "lvmh"]  # trié : filtre reproductible
+
+
+def client_multi():
+    """4 chunks « dette » identiques sauf l'entreprise et l'année du rapport."""
+    chunks = [{"id": f"{e}_{a}", "texte": "dette", "entreprise": e, "annee_rapport": a}
+              for e, a in [("engie", 2023), ("engie", 2024), ("lvmh", 2024), ("engie", 2025)]]
+    vecteurs = np.array([[1.0, 0.0]] * 4, dtype=np.float32)
+    client = QdrantClient(":memory:")
+    creer_collection(client, "test", dimension=2)
+    client.upsert("test", points=construire_points(chunks, vecteurs, premier_id=0))
+    return client
+
+
+def test_rechercher_avec_filtres_ne_renvoie_que_les_chunks_conformes(monkeypatch):
+    # On remplace extraire_filtres pour tester la plomberie indépendamment des règles d'extraction.
+    monkeypatch.setattr("ragf.recherche.extraire_filtres",
+                        lambda q: {"entreprises": {"engie"}, "annees_rapport": {2024, 2025}})
+    resultats = rechercher("dette ?", FauxModele(), client_multi(), config(filtres_metadonnees=True), limite=10)
+    assert sorted(r["id"] for r in resultats) == ["engie_2024", "engie_2025"]
+
+
+def test_rechercher_sans_filtres_ignore_les_metadonnees():
+    resultats = rechercher("dette ?", FauxModele(), client_multi(), config(), limite=10)
+    assert len(resultats) == 4
