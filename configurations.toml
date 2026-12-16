@@ -49,3 +49,25 @@ filtres_metadonnees = true
 hybride = true
 reranker = "BAAI/bge-reranker-v2-m3"
 n_candidats = 30
+
+[struct_rerank_20]
+# Étape 4a : comme rerank_20, avec le découpage par structure (sections, tableaux entiers ou coupés par
+# lignes avec en-tête répété, 350 mots max) et le fil des sections réparé. Sans titre de contexte.
+collection = "struct_350__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true
+hybride = true
+reranker = "BAAI/bge-reranker-v2-m3"
+n_candidats = 20
+
+[struct_titres_rerank_20]
+# Étape 4b : idem, avec le titre de contexte en tête de chaque chunk
+# (« [Engie — DEU 2024 — Informations financières › Comptes sociaux — NOTE 9 … > 9.2 …] »).
+collection = "struct_350_titres__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true
+hybride = true
+reranker = "BAAI/bge-reranker-v2-m3"
+n_candidats = 20

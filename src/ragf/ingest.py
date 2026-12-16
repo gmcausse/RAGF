@@ -1,9 +1,15 @@
 """Pipeline d'ingestion : reconstruit la base DuckDB des faits XBRL, les blocs JSONL des DEU
-et leurs chunks (chunking naïf, taille fixe en mots).
+et leurs chunks, pour trois découpages :
+    naif_<taille>_<recouvrement>   fenêtres glissantes de taille fixe (baseline)
+    struct_<taille>                découpage par structure (sections, tableaux entiers)
+    struct_<taille>_titres         idem, avec le titre de contexte en tête de chaque chunk
 
 Usage, depuis la racine du dépôt (venv activé) :
     python -m ragf.ingest
     python -m ragf.ingest --taille 500 --recouvrement 50   (autre configuration de chunks)
+
+Un dossier de chunks déjà construit n'est jamais réécrit : ses chunks correspondent à des embeddings
+et à une collection Qdrant. Pour le reconstruire, le supprimer (puis recalculer embeddings et index).
 
 Prérequis : les DEU déjà convertis par Docling (scripts/convert_deu.py, environ 1 h,
 à ne relancer que si les PDF changent).
@@ -15,7 +21,7 @@ from pathlib import Path
 import duckdb
 
 from ragf.blocs import construire_blocs
-from ragf.chunks import construire_tous_chunks
+from ragf.chunks import construire_tous_chunks, construire_tous_chunks_structures
 from ragf.load_duckdb import construire_base
 
 
@@ -56,6 +62,15 @@ def rapport_qualite_chunks(resultats):
     print(f"Total : {sum(len(c) for c in resultats.values())} chunks")
 
 
+def construire_si_absent(dossier, construire):
+    """Lance construire(dossier) sauf si le dossier contient déjà des chunks (liés à des embeddings)."""
+    if dossier.exists() and any(dossier.glob("*.jsonl")):
+        print(f"{dossier} existe déjà : non reconstruit (le supprimer pour le reconstruire, "
+              f"puis recalculer ses embeddings et son index).")
+        return
+    rapport_qualite_chunks(construire(dossier))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -77,10 +92,18 @@ def main():
     resultats = construire_blocs(args.docling, args.blocs)
     rapport_qualite_blocs(resultats)
 
-    # Un dossier par configuration : plusieurs découpages peuvent coexister (tableau d'ablation)
-    dossier_chunks = args.chunks / f"naif_{args.taille}_{args.recouvrement}"
-    print(f"\n3/3 Chunks ({dossier_chunks})")
-    rapport_qualite_chunks(construire_tous_chunks(args.blocs, dossier_chunks, args.taille, args.recouvrement))
+    # Un dossier par configuration : plusieurs découpages coexistent (tableau d'ablation)
+    decoupages = {
+        f"naif_{args.taille}_{args.recouvrement}":
+            lambda d: construire_tous_chunks(args.blocs, d, args.taille, args.recouvrement),
+        f"struct_{args.taille}":
+            lambda d: construire_tous_chunks_structures(args.blocs, d, args.taille, args.recouvrement, False),
+        f"struct_{args.taille}_titres":
+            lambda d: construire_tous_chunks_structures(args.blocs, d, args.taille, args.recouvrement, True),
+    }
+    for nom, construire in decoupages.items():
+        print(f"\n3/3 Chunks {nom}")
+        construire_si_absent(args.chunks / nom, construire)
 
     print(f"\nTerminé en {time.time() - t0:.0f} s.")
 

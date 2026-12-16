@@ -130,3 +130,74 @@ def test_construire_tous_chunks(tmp_path):
     assert sorted(p.name for p in dossier_chunks.iterdir()) == ["engie_2023.jsonl", "engie_2024.jsonl"]
     assert lire_jsonl(dossier_chunks / "engie_2024.jsonl") == resultats["engie_2024"]  # fichier = retour
 
+
+
+# ---------------------------------------------------------------------------------------------------
+# Découpage par structure
+# ---------------------------------------------------------------------------------------------------
+from ragf.chunks import construire_chunks_structures, couper_tableau, entete_chunk, nb_mots  # noqa: E402
+
+
+def bloc_s(n, page, section, texte, type_bloc="texte", contexte="Informations financières"):
+    return {"id": f"engie_2024_{n:05d}", "entreprise": "engie", "annee_rapport": 2024, "type": type_bloc,
+            "section": section, "contexte": contexte, "page": page, "texte": texte}
+
+
+def test_entete_chunk_garde_les_trois_derniers_titres():
+    bloc = bloc_s(0, 1, "6.4 COMPTES SOCIAUX > 6.4.2 Notes > NOTE 9 CAPITAUX PROPRES > 9.2 Évolution", "x")
+    assert entete_chunk(bloc) == ("[Engie — DEU 2024 — Informations financières — "
+                                  "6.4.2 Notes > NOTE 9 CAPITAUX PROPRES > 9.2 Évolution]")
+    assert entete_chunk(bloc_s(0, 1, "", "x", contexte=None)) == "[Engie — DEU 2024]"
+
+
+TABLEAU = "\n".join(["| Poste | 2024 |", "|---|---|"] + [f"| ligne{i} un deux | {i} |" for i in range(10)])
+
+
+def test_couper_tableau_repete_l_en_tete_et_respecte_la_taille():
+    morceaux = couper_tableau(TABLEAU, taille=20)
+    assert len(morceaux) > 1
+    assert all(m.startswith("| Poste | 2024 |\n|---|---|\n") for m in morceaux)    # en-tête répété
+    assert all(nb_mots(m) <= 20 for m in morceaux)
+    lignes = [l for m in morceaux for l in m.split("\n")[2:]]
+    assert lignes == TABLEAU.split("\n")[2:]                                        # aucune ligne perdue, dans l'ordre
+
+
+def test_couper_tableau_ligne_trop_longue_coupee_en_mots():
+    morceaux = couper_tableau("| a |\n|---|\n| " + "mot " * 30 + "|", taille=10)
+    assert all(nb_mots(m) <= 10 for m in morceaux)
+
+
+BLOCS_S = [
+    bloc_s(0, 10, "6.2 COMPTES", "un deux trois"),
+    bloc_s(1, 10, "6.2 COMPTES", "quatre cinq"),
+    bloc_s(2, 11, "6.2 COMPTES", "six sept huit neuf"),        # dépasse 6 mots avec les précédents
+    bloc_s(3, 11, "6.3 AUTRE", "dix"),                         # nouvelle section : nouveau chunk
+    bloc_s(4, 12, "6.3 AUTRE", "  "),                          # bloc vide : ignoré
+]
+
+
+def test_construire_chunks_structures_par_section_sans_couper_les_blocs():
+    chunks = construire_chunks_structures(BLOCS_S, taille=6, recouvrement=1, avec_entete=False)
+    assert [c["texte"] for c in chunks] == ["un deux trois\nquatre cinq", "six sept huit neuf", "dix"]
+    assert [c["sections"] for c in chunks] == [["6.2 COMPTES"], ["6.2 COMPTES"], ["6.3 AUTRE"]]
+    assert [c["id"] for c in chunks] == ["engie_2024_s00000", "engie_2024_s00001", "engie_2024_s00002"]
+    assert chunks[0]["ids_blocs"] == ["engie_2024_00000", "engie_2024_00001"]
+    assert (chunks[1]["page_debut"], chunks[1]["page_fin"]) == (11, 11)
+    assert chunks[2]["ids_blocs"] == ["engie_2024_00003"]       # pas le bloc vide
+
+
+def test_construire_chunks_structures_avec_entete():
+    sans = construire_chunks_structures(BLOCS_S, taille=6, recouvrement=1, avec_entete=False)
+    avec = construire_chunks_structures(BLOCS_S, taille=6, recouvrement=1, avec_entete=True)
+    assert [c["entete"] for c in sans] == [c["entete"] for c in avec]          # champ toujours présent
+    assert avec[0]["texte"] == avec[0]["entete"] + "\n" + sans[0]["texte"]     # même découpage, titre en tête
+    assert avec[0]["entete"] == "[Engie — DEU 2024 — Informations financières — 6.2 COMPTES]"
+
+
+def test_construire_chunks_structures_bloc_trop_long():
+    blocs = [bloc_s(0, 1, "A", " ".join(f"m{i}" for i in range(10))),
+             bloc_s(1, 2, "A", TABLEAU, type_bloc="tableau")]
+    chunks = construire_chunks_structures(blocs, taille=20, recouvrement=2, avec_entete=False)
+    assert all(nb_mots(c["texte"]) <= 20 for c in chunks)
+    assert chunks[0]["texte"].startswith("m0 m1")
+    assert sum(c["texte"].count("| Poste | 2024 |") for c in chunks) > 1      # tableau coupé, en-tête répété
