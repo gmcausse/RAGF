@@ -26,10 +26,14 @@ class ConfigRecherche:
     filtres_metadonnees: bool = False   # étape 1 : entreprise et année tirées de la question
     hybride: bool = False               # étape 2 : BM25 + vecteurs, fusion RRF
     reranker: str | None = None         # étape 3 : nom du modèle, ex. "BAAI/bge-reranker-v2-m3"
+    n_candidats: int = 30               # étape 3 : nombre de candidats de la première étape réordonnés
 
     def __post_init__(self):
         if self.k < 1:
             raise ValueError(f"configuration « {self.nom} » : k doit être ≥ 1 (reçu {self.k})")
+        if self.reranker and self.n_candidats < self.k:
+            raise ValueError(f"configuration « {self.nom} » : n_candidats ({self.n_candidats}) "
+                             f"doit être ≥ k ({self.k}) : tous les passages envoyés au LLM doivent être réordonnés")
 
     def description(self) -> str:
         """Résumé lisible, écrit dans la colonne « recherche » d'ablation.csv."""
@@ -37,7 +41,7 @@ class ConfigRecherche:
         if self.filtres_metadonnees:
             morceaux.append("filtres entreprise/année")
         if self.reranker:
-            morceaux.append(f"reranker {self.reranker}")
+            morceaux.append(f"reranker {self.reranker} sur {self.n_candidats} candidats")
         return " + ".join(morceaux)
 
 

@@ -43,9 +43,9 @@ def test_rechercher_renvoie_k_chunks_par_defaut_et_limite_si_demandee():
     assert len(rechercher("dette ?", FauxModele(), client, config(), limite=3)) == 3
 
 
-def test_une_option_pas_encore_codee_echoue_au_lieu_d_etre_ignoree():
-    with pytest.raises(NotImplementedError):
-        rechercher("dette ?", FauxModele(), client_de_test(), config(reranker="r"))
+def test_reranker_sans_modele_est_refuse():
+    with pytest.raises(ValueError, match="preparer_reranker"):
+        rechercher("dette ?", FauxModele(), client_de_test(), config(reranker="r", n_candidats=2))
 
 
 def test_filtre_qdrant_none_quand_rien_a_filtrer():
@@ -108,3 +108,27 @@ def test_hybride_fusionne_vectoriel_et_bm25(monkeypatch):
     assert resultats[0]["texte"] == "risques"                    # payload complet
     assert resultats[0]["score"] == 1.0                          # score de la fusion
     assert (resultats[0]["rang_vectoriel"], resultats[0]["rang_bm25"]) == (3, 1)
+
+
+class FauxReranker:
+    """Score = 1 si le texte contient « brute », 0 sinon : fait passer c (« dette brute ») en tête."""
+    def predict(self, paires, batch_size=8):
+        return [1.0 if "brute" in texte else 0.0 for _, texte in paires]
+
+
+def test_reranker_reordonne_les_n_candidats_puis_complete_avec_la_premiere_etape():
+    # Première étape vectorielle pour « dette » : a (1,0), c (0,8), b (0).
+    # n_candidats = 2 : seuls a et c sont réordonnés -> c, a ; b vient ensuite, non réordonné.
+    resultats = rechercher("dette ?", FauxModele(), client_de_test(),
+                           config(reranker="faux", n_candidats=2), limite=3, reranker=FauxReranker())
+    assert [r["id"] for r in resultats] == ["c", "a", "b"]
+    assert resultats[0]["rang_premiere_etape"] == 2
+    assert "score_reranker" not in resultats[2]          # b n'est pas passé par le reranker
+
+
+def test_le_top_k_ne_depend_pas_de_la_limite_demandee():
+    # Le LLM (limite = k = 2) et run_eval (limite 3) doivent voir les mêmes premiers passages.
+    cfg = config(reranker="faux", n_candidats=2)
+    court = rechercher("dette ?", FauxModele(), client_de_test(), cfg, reranker=FauxReranker())
+    long = rechercher("dette ?", FauxModele(), client_de_test(), cfg, limite=3, reranker=FauxReranker())
+    assert [r["id"] for r in court] == [r["id"] for r in long][:2]

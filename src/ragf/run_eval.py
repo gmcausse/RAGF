@@ -20,16 +20,17 @@ from pathlib import Path
 from ragf.configuration import charger_configuration
 from ragf.evaluation import moyenne, rang_reciproque, recall
 from ragf.jsonl import ecrire_jsonl, lire_jsonl
-from ragf.recherche import preparer_index_bm25, rechercher
+from ragf.recherche import preparer_index_bm25, preparer_reranker, rechercher
 
 K_MAX = 20  # on cherche 20 chunks une seule fois ; les 5 premiers sont ceux que verrait le LLM
 
 
-def evaluer_question(question, modele, client, config, index_bm25=None):
+def evaluer_question(question, modele, client, config, index_bm25=None, reranker=None):
     """Métriques de recherche pour une question du jeu d'évaluation.
 
     question : une ligne de questions.jsonl (dict avec "id", "type", "question", "preuves", ...).
-    config   : la ConfigRecherche évaluée ; index_bm25 : voir preparer_index_bm25 (None si pas hybride).
+    config   : la ConfigRecherche évaluée ; index_bm25, reranker : voir preparer_index_bm25 et
+               preparer_reranker (None si l'option n'est pas activée).
     Renvoie un dict :
         {"id": ..., "type": ...,
          "recall_5": ..., "recall_20": ..., "rr": ...,       (None pour une question piège)
@@ -37,7 +38,8 @@ def evaluer_question(question, modele, client, config, index_bm25=None):
     """
     # Une seule recherche à K_MAX : les chunks sont triés, donc les 5 premiers sont exactement
     # ceux qu'aurait renvoyés une recherche à k = 5.
-    chunks = rechercher(question["question"], modele, client, config, limite=K_MAX, index_bm25=index_bm25)
+    chunks = rechercher(question["question"], modele, client, config, limite=K_MAX,
+                        index_bm25=index_bm25, reranker=reranker)
     preuves = question["preuves"]
     return {
         "id": question["id"],
@@ -122,6 +124,7 @@ def main():
           f"{config.description()}, collection {config.collection}")
     print("Chargement du modèle d'embedding et de l'index…")
     modele = SentenceTransformer(config.modele_embedding, device=args.device)
+    reranker = preparer_reranker(config, args.device)
     client = QdrantClient(path=str(args.qdrant))
     try:
         t0 = time.time()
@@ -129,10 +132,11 @@ def main():
         if index_bm25 is not None:
             print(f"Index BM25 : {len(index_bm25.chunks)} chunks, {time.time() - t0:.1f} s")
         t0 = time.time()
-        resultats = [evaluer_question(q, modele, client, config, index_bm25) for q in questions]
+        resultats = [evaluer_question(q, modele, client, config, index_bm25, reranker) for q in questions]
     finally:
         client.close()
-    print(f"Recherche : {time.time() - t0:.1f} s")
+    duree = time.time() - t0
+    print(f"Recherche : {duree:.1f} s, soit {duree / len(questions):.2f} s par question")
 
     resume = resumer(resultats)
     afficher(resume)

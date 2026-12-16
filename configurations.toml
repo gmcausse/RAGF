@@ -28,3 +28,24 @@ modele_embedding = "BAAI/bge-m3"
 k = 5
 filtres_metadonnees = true
 hybride = true
+
+[rerank_20]
+# Étape 3 : filtres_hybride + reranker sur les 20 premiers candidats.
+# Contrôle : réordonner exactement le top 20 ne doit PAS changer R@20 (même ensemble, autre ordre).
+collection = "naif_350_35__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true
+hybride = true
+reranker = "BAAI/bge-reranker-v2-m3"
+n_candidats = 20
+
+[rerank_30]
+# Étape 3 : idem sur 30 candidats : R@20 peut monter un peu (candidats classés 21 à 30), plus lent.
+collection = "naif_350_35__bge-m3"
+modele_embedding = "BAAI/bge-m3"
+k = 5
+filtres_metadonnees = true
+hybride = true
+reranker = "BAAI/bge-reranker-v2-m3"
+n_candidats = 30

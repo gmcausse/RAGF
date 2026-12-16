@@ -52,10 +52,16 @@ def test_description_pour_ablation():
                                filtres_metadonnees=True, hybride=True, reranker="BAAI/bge-reranker-v2-m3")
     assert base.description() == "vectorielle (Qdrant cosinus)"
     assert complete.description() == ("hybride BM25 + vectorielle (RRF) + filtres entreprise/année"
-                                      " + reranker BAAI/bge-reranker-v2-m3")
+                                      " + reranker BAAI/bge-reranker-v2-m3 sur 30 candidats")
 
 
 def test_le_fichier_du_depot_contient_une_baseline_valide():
     # Lancé depuis la racine du dépôt (testpaths = tests, rootdir = racine).
     base = charger_configuration("baseline")
     assert (base.collection, base.modele_embedding, base.k) == ("naif_350_35__bge-m3", "BAAI/bge-m3", 5)
+
+
+def test_n_candidats_au_moins_k_avec_reranker():
+    with pytest.raises(ValueError, match="n_candidats"):
+        ConfigRecherche(nom="x", collection="c", modele_embedding="m", k=5, reranker="r", n_candidats=3)
+    ConfigRecherche(nom="x", collection="c", modele_embedding="m", k=5, n_candidats=3)  # sans reranker : ignoré
